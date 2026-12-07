@@ -145,10 +145,9 @@ impl BigUint {
         debug_assert!(self.cmp(other) != Ordering::Less);
         let mut result = Vec::with_capacity(self.0.len());
         let mut borrow = 0i128;
-        for i in 0..self.0.len() {
-            let a = self.0[i] as i128;
+        for (i, &limb) in self.0.iter().enumerate() {
             let b = *other.0.get(i).unwrap_or(&0) as i128;
-            let mut diff = a - b - borrow;
+            let mut diff = limb as i128 - b - borrow;
             if diff < 0 {
                 diff += 1i128 << 64;
                 borrow = 1;
