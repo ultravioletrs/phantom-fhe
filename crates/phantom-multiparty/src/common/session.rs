@@ -44,6 +44,10 @@ pub enum ProtocolKind {
     ReEncryption,
     /// Interactive bootstrapping.
     InteractiveBootstrap,
+    /// Collective TFHE key-switching key generation.
+    KeySwitchKeyGen,
+    /// Collective TFHE blind-rotation key generation.
+    BlindRotationKeyGen,
     /// Custom protocol domain.
     Custom(u32),
 }
@@ -57,6 +61,8 @@ impl ProtocolKind {
             Self::PartialDecryption => 4,
             Self::ReEncryption => 5,
             Self::InteractiveBootstrap => 6,
+            Self::KeySwitchKeyGen => 7,
+            Self::BlindRotationKeyGen => 8,
             Self::Custom(tag) => tag,
         }
     }
@@ -69,6 +75,8 @@ impl ProtocolKind {
             4 => Self::PartialDecryption,
             5 => Self::ReEncryption,
             6 => Self::InteractiveBootstrap,
+            7 => Self::KeySwitchKeyGen,
+            8 => Self::BlindRotationKeyGen,
             tag => Self::Custom(tag),
         }
     }

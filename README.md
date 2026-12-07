@@ -50,11 +50,12 @@ Each layer is its own crate with its own tests, benchmarks, and API stability ti
 | Ring arithmetic | RNS polynomial rings, an O(N log N) NTT, Barrett/Montgomery reduction, RNS basis extension and rescaling |
 | RLWE / RGSW | Real (non-transparent) encryption, RNS hybrid key-switching, relinearization, Galois automorphisms, noise bounds |
 | Schemes | BFV, BGV, and CKKS, each with both a transparent scaffold path (for fast iteration) and a real, noise-bearing encryption path |
+| TFHE | Exact small integers with programmable bootstrapping: any lookup table, unlimited depth, single-key or collective (n-of-n) keys |
 | Circuits | Linear transforms (diagonal/BSGS), polynomial evaluation, comparison, inverse, mod1, and DFT |
 | Bootstrapping | CKKS bootstrapping end to end on real ciphertexts: modulus raise, CoeffsToSlots, EvalMod, SlotsToCoeffs |
 | Multiparty | Six threshold protocols across BGV/BFV/CKKS — collective keygen, Galois/relinearization keygen, collaborative re-encryption, partial decryption, interactive bootstrap — plus Pedersen VSS |
 | Serialization | Versioned binary wire formats for every public type, golden-byte/version-mismatch/fuzz-tested; secret-bearing types are never serializable |
-| Developer tooling | A facade crate, 16 runnable examples, Criterion benchmarks with toy/small parameter tiers, and a full local `make ci` matching CI exactly |
+| Developer tooling | A facade crate, 17 runnable examples, Criterion benchmarks with toy/small parameter tiers, and a full local `make ci` matching CI exactly |
 
 ## Quickstart
 

@@ -2,10 +2,12 @@
 
 pub mod backend;
 pub mod cpu;
+pub mod harvey;
 pub mod table;
 
 pub use backend::NttBackend;
 pub use cpu::CpuNttBackend;
+pub use harvey::HarveyNtt;
 pub use table::NttTable;
 
 use crate::{Result, RingError};

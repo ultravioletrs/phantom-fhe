@@ -849,6 +849,22 @@ Status: Done at the current scaffold/correctness level.
 
 ---
 
+## Phase 19 - TFHE
+
+Owned areas: `phantom-ring/src/ntt/harvey.rs`, `phantom-lattice/src/lwe/`, `phantom-lattice/src/rgsw/{blind_rotation,signed_gadget}.rs`, `phantom-schemes/src/tfhe/`.
+
+Done: programmable bootstrapping, univariate and bivariate lookup tables, 128-bit single-key preset, noise estimates (`phantom-schemes/tests/phase19_tfhe.rs`).
+
+Open: evaluation-key and ciphertext serialization, multi-digit integers in `phantom-circuits::tfhe`, Criterion benchmarks, a lattice-estimator run for the LWE parameters.
+
+## Phase 20 - TFHE Multiparty
+
+Owned areas: `phantom-multiparty/src/mptfhe/`.
+
+Done: n-of-n key generation, evaluation and decryption for 2 to 4 parties (`phantom-multiparty/tests/phase20_mptfhe.rs`).
+
+Open: active security, t-of-n decryption, bootstrapping cost that does not grow linearly with the number of parties.
+
 ## 21. Suggested Milestones
 
 ### Alpha 1 - Arithmetic Foundation

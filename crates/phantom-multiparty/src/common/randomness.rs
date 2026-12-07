@@ -24,10 +24,17 @@ use super::SessionState;
 /// the same session - e.g. `b"ckg"` for collective public-key generation -
 /// so two different uses within one session never collide.
 pub fn derive_common_ring_element(ring: &Ring, session: &SessionState, purpose: &[u8]) -> Poly {
+    sample_uniform(ring, &mut derive_common_rng(session, purpose))
+}
+
+/// Derives a *public* generator every participant in `session` can reproduce,
+/// for protocols whose common randomness is not a ring element. Domain
+/// separation by `purpose` is as for [`derive_common_ring_element`]. Never
+/// draw secrets or errors from it.
+pub fn derive_common_rng(session: &SessionState, purpose: &[u8]) -> ChaCha20Rng {
     let mut hasher = Sha256::new();
     hasher.update(purpose);
     hasher.update(session.id().get().to_le_bytes());
     let seed: [u8; 32] = hasher.finalize().into();
-    let mut rng = ChaCha20Rng::from_seed(seed);
-    sample_uniform(ring, &mut rng)
+    ChaCha20Rng::from_seed(seed)
 }

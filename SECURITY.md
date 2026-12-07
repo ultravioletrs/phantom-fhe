@@ -412,6 +412,24 @@ The following components are not yet at production cryptographic strength:
   the same `PartialDecryptor`/`CollectiveKeyGen`-shaped shares as the rest;
   it introduces no new adversarial surface beyond what's already described
   here.
+- `phantom-schemes::tfhe` and `phantom-multiparty::mptfhe` are real
+  (non-transparent) throughout, but new and unreviewed:
+  - The ring parameters of both 128-bit presets meet the
+    homomorphicencryption.org table. The small LWE instance (`n=864`,
+    `q=2^20`, binary secret) is outside that table and rests on our own
+    primal-attack estimate of about 146 bits, which does not model hybrid
+    attacks. See `phantom_lattice::security::MIN_BINARY_LWE_DIMENSION_128`.
+    It still needs checking with the lattice-estimator.
+  - Bootstrapping keys encrypt each secret key under the other, so security
+    also assumes circular security, as TFHE always does.
+  - Failure probabilities come from a heuristic average-case noise model
+    (`tfhe::noise`), confirmed empirically only for the single-key preset's
+    output noise. The scheme is IND-CPA only: never reveal decryption results
+    of ciphertexts an adversary could have crafted.
+  - `mptfhe` is n-of-n and assumes honest-but-curious parties. There are no
+    proofs of correct shares, and a party choosing its public-key share last
+    can bias the joint key.
+  - Nothing is claimed to be constant-time.
 - Almost every example and test parameter preset (see
   `docs/user-guide.md#choosing-parameters`) is a small development size
   chosen for fast iteration, not production security margins. Every

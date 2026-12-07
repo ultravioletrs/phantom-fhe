@@ -7,6 +7,18 @@ track the Alpha Hardening roadmap in
 [`docs/internal/implementation-plan.md`](docs/internal/implementation-plan.md)
 rather than semver bumps.
 
+## Unreleased
+
+### Added
+
+- **TFHE** (`phantom_schemes::tfhe`): exact small integers with programmable bootstrapping, so circuits have no depth limit. Built on a new `phantom_lattice::lwe` module, `phantom_lattice::rgsw::blind_rotation` and the `phantom_ring::ntt::HarveyNtt` engine. Includes a 128-bit single-key preset.
+- **Collective TFHE** (`phantom_multiparty::mptfhe`): n-of-n key generation, non-interactive evaluation and collective decryption for up to 4 parties at the 128-bit collective preset.
+- `ShareAggregator::into_complete_shares`, which requires a share from every participant regardless of the session threshold.
+
+### Changed
+
+- `ProtocolKind` and `ShareKind` gained `KeySwitchKeyGen` (tag 7) and `BlindRotationKeyGen` (tag 8). Exhaustive matches need new arms, and `Custom(7)`/`Custom(8)` now decode to these variants.
+
 ## 0.2.0 - Beta (2026-09-06)
 
 Closes the [Beta release checklist](docs/internal/release-checklist.md) in full: Criterion adoption, the serialization compatibility/versioning audit, and secret-non-serializability confirmation were already done from Alpha Hardening Workstreams 8/9; this release adds the last piece (security notes for every published parameter preset) alongside the production-shaped parameter preset from Alpha Hardening Workstream 2 item 2.

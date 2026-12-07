@@ -19,6 +19,7 @@ use phantom_ring::{Degree, Modulus, Ring};
 use phantom_schemes::bfv::{BfvContext, BfvParams};
 use phantom_schemes::bgv::{BgvContext, BgvParams};
 use phantom_schemes::ckks::{CkksContext, CkksParams, Complex64};
+use phantom_schemes::tfhe::{TfheContext, TfheParams};
 use rand_chacha::ChaCha20Rng;
 use rand_core::SeedableRng;
 
@@ -62,6 +63,39 @@ impl fmt::Display for ExampleOutput {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}: {}", self.name, self.values.join(", "))
     }
+}
+
+/// Computes `max(x, y)` on encrypted values with TFHE programmable
+/// bootstrapping, using public keys only. The parameters are far too small to
+/// be secure; see [`TfheParams::message_2_carry_2`] for a 128-bit preset.
+pub fn tfhe_basic() -> Result<ExampleOutput, ExampleError> {
+    let params = TfheParams::builder()
+        .degree(512)
+        .modulus(18_014_398_509_309_953)
+        .lwe(24, 20)
+        .key_switch_decomposition(2, 8)
+        .blind_rotation_decomposition(15, 2)
+        .message_modulus(4)
+        .carry_modulus(4)
+        .build()?;
+    let ctx = TfheContext::new(params);
+    let mut rng = rng(19);
+    let keygen = ctx.keygen();
+    let keys = keygen.generate_keypair(&mut rng)?;
+    let evaluator = ctx.evaluator(keygen.generate_evaluation_keys(&keys.secret, &mut rng)?);
+    let encoder = ctx.encoder();
+    let encryptor = ctx.encryptor(keys.public);
+    let x = encryptor.encrypt(&encoder.encode_u64(1)?, &mut rng)?;
+    let y = encryptor.encrypt(&encoder.encode_u64(3)?, &mut rng)?;
+
+    let greater = evaluator.apply_bivariate_lut(&x, &y, |x, y| u64::from(x > y))?;
+    let max = evaluator.select(&greater, &x, &y)?;
+
+    let decrypted = ctx.decryptor(keys.secret).decrypt(&max)?;
+    Ok(ExampleOutput::new(
+        "tfhe_basic",
+        [encoder.decode_u64(&decrypted)],
+    ))
 }
 
 /// Runs a BFV encrypt/decrypt round trip.
@@ -711,6 +745,8 @@ fn protocol_tag(protocol: ProtocolKind) -> u32 {
         ProtocolKind::PartialDecryption => 4,
         ProtocolKind::ReEncryption => 5,
         ProtocolKind::InteractiveBootstrap => 6,
+        ProtocolKind::KeySwitchKeyGen => 7,
+        ProtocolKind::BlindRotationKeyGen => 8,
         ProtocolKind::Custom(tag) => tag,
     }
 }

@@ -62,6 +62,8 @@ fn protocol_tag(protocol: ProtocolKind) -> u32 {
         ProtocolKind::PartialDecryption => 4,
         ProtocolKind::ReEncryption => 5,
         ProtocolKind::InteractiveBootstrap => 6,
+        ProtocolKind::KeySwitchKeyGen => 7,
+        ProtocolKind::BlindRotationKeyGen => 8,
         ProtocolKind::Custom(tag) => tag,
     }
 }

@@ -22,6 +22,10 @@ pub enum ShareKind {
     ReEncryption,
     /// Interactive bootstrapping share.
     InteractiveBootstrap,
+    /// TFHE key-switching key share.
+    KeySwitchKeyGen,
+    /// TFHE blind-rotation key share.
+    BlindRotationKeyGen,
     /// Custom share domain.
     Custom(u32),
 }
@@ -35,6 +39,8 @@ impl ShareKind {
             Self::PartialDecryption => 4,
             Self::ReEncryption => 5,
             Self::InteractiveBootstrap => 6,
+            Self::KeySwitchKeyGen => 7,
+            Self::BlindRotationKeyGen => 8,
             Self::Custom(tag) => tag,
         }
     }
@@ -47,6 +53,8 @@ impl ShareKind {
             4 => Self::PartialDecryption,
             5 => Self::ReEncryption,
             6 => Self::InteractiveBootstrap,
+            7 => Self::KeySwitchKeyGen,
+            8 => Self::BlindRotationKeyGen,
             tag => Self::Custom(tag),
         }
     }
@@ -217,6 +225,18 @@ impl ShareAggregator {
             return Err(MultipartyError::ThresholdNotMet);
         }
         Ok(self.shares.values().cloned().collect())
+    }
+
+    /// Consumes the aggregator and returns every share without copying,
+    /// requiring one from *each* session participant whatever the threshold.
+    ///
+    /// For additive (n-of-n) protocols: a missing share there yields a wrong
+    /// result rather than a detectable failure.
+    pub fn into_complete_shares(self) -> Result<Vec<Share>> {
+        if self.shares.len() != self.session.participants().len() {
+            return Err(MultipartyError::MissingShare);
+        }
+        Ok(self.shares.into_values().collect())
     }
 
     /// Returns the number of collected shares.

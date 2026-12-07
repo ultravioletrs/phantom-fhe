@@ -104,6 +104,27 @@ pub fn max_secure_total_modulus_bits_128(degree: usize) -> Option<u32> {
     }
 }
 
+/// Smallest binary-secret LWE dimension this crate treats as 128-bit secure,
+/// at [`MAX_BINARY_LWE_LOG_MODULUS_128`] and [`STANDARD_ERROR_STD_DEV`].
+///
+/// The homomorphicencryption.org table does not cover this regime, so this
+/// rests on our own estimate: the primal uSVP attack under the 2016 condition
+/// and the geometric series assumption, costed at `2^(0.292b + 16.4) * 8d`.
+/// That gives about 146 bits here, and about 130 bits for the published
+/// 128-bit sets `(1024, 27)` and `(2048, 54)`. The surplus is margin for
+/// hybrid attacks on binary secrets, which the estimate does not model. Check
+/// it with the lattice-estimator before relying on it.
+pub const MIN_BINARY_LWE_DIMENSION_128: usize = 864;
+
+/// Largest LWE modulus, in bits, for [`MIN_BINARY_LWE_DIMENSION_128`].
+pub const MAX_BINARY_LWE_LOG_MODULUS_128: u32 = 20;
+
+/// Returns whether a binary-secret LWE instance is at least as hard as
+/// [`MIN_BINARY_LWE_DIMENSION_128`]'s.
+pub const fn binary_lwe_is_128_bit_secure(dimension: usize, log_modulus: u32) -> bool {
+    dimension >= MIN_BINARY_LWE_DIMENSION_128 && log_modulus <= MAX_BINARY_LWE_LOG_MODULUS_128
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

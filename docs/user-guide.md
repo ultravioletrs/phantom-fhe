@@ -323,6 +323,7 @@ This exact preset is proven correct end to end, not just asserted here — `crat
 | `ckks_dft` | CKKS DFT circuit and its inverse |
 | `ckks_inverse` | CKKS reciprocal-approximation circuit |
 | `ckks_bootstrapping` | The CKKS bootstrapping pipeline |
+| `tfhe_basic` | TFHE encrypted comparison and selection by programmable bootstrapping |
 | `mpbgv_basic` | Multiparty BGV collective key generation and partial decryption (real) |
 | `mpckks_basic` | Multiparty CKKS collective key generation and partial decryption (real) |
 | `mpckks_interactive_bootstrap` | Multiparty CKKS interactive (collective) bootstrapping (real) |

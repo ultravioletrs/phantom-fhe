@@ -15,6 +15,9 @@ pub enum SchemesError {
     /// A slot index or slot count is invalid.
     #[error("invalid slot count")]
     InvalidSlotCount,
+    /// A TFHE result would not fit the plaintext space or its noise budget.
+    #[error("TFHE carry space exhausted")]
+    CarryOverflow,
     /// Ring-level failure.
     #[error(transparent)]
     Ring(#[from] phantom_ring::RingError),

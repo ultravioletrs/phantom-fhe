@@ -25,7 +25,7 @@ phantom-ring    (RNS polynomial arithmetic, NTT, sampling)
 phantom-lattice (RLWE + RGSW primitives; scheme-agnostic)
      |
      v
-phantom-schemes (BGV, BFV, CKKS)
+phantom-schemes (BGV, BFV, CKKS, TFHE)
      |
      v
 phantom-circuits (linear transforms, polynomial evaluation, CKKS-specific circuits)

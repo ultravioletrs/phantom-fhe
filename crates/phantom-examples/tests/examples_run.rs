@@ -1,7 +1,7 @@
 use phantom_examples::{
     bfv_basic, bfv_batching, bfv_real_basic, bfv_rotation, bgv_basic, bgv_polynomial,
     bgv_real_basic, ckks_basic, ckks_bootstrapping, ckks_dft, ckks_inverse, ckks_real_basic,
-    ckks_rescale, mpbgv_basic, mpckks_basic, mpckks_interactive_bootstrap,
+    ckks_rescale, mpbgv_basic, mpckks_basic, mpckks_interactive_bootstrap, tfhe_basic,
 };
 
 #[test]
@@ -17,6 +17,7 @@ fn documented_examples_run_on_toy_presets() {
         ckks_dft().unwrap(),
         ckks_inverse().unwrap(),
         ckks_bootstrapping().unwrap(),
+        tfhe_basic().unwrap(),
     ];
 
     for output in outputs {

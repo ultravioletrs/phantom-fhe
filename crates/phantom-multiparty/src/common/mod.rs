@@ -11,7 +11,7 @@ pub mod transcript;
 
 pub use masking::sample_uniform_mod_t;
 pub use participant::{ParticipantId, ParticipantSet};
-pub use randomness::derive_common_ring_element;
+pub use randomness::{derive_common_ring_element, derive_common_rng};
 pub use replay_guard::ReplayGuard;
 pub use session::{ProtocolKind, SessionId, SessionState};
 pub use shares::{aggregate_u64_shares_mod, Share, ShareAggregator, ShareKind};

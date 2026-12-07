@@ -112,6 +112,24 @@ Not yet done: wiring the real path into `phantom-circuits`/`phantom-bootstrappin
 
 Still transparent (cleartext slots, float arithmetic) by default, and tracked as further CKKS work: `Ciphertext`, `Encryptor`, `Decryptor`, and every `Evaluator` operation, alongside their now-complete real-path counterparts described above. Real encoding was a prerequisite for the real ciphertext/encryption/arithmetic path (a real ciphertext needs a real plaintext underneath it) but doesn't itself change how the transparent scaffold represents or evaluates a ciphertext - only its `Precision` estimate, described above, does.
 
+### TFHE
+
+`phantom_schemes::tfhe` encrypts an integer `m < p` (`p = message_modulus * carry_modulus`) as an LWE ciphertext with phase `round(m*Q/2p) + e` under the coefficients of an RLWE secret `z`. One bootstrap runs four steps:
+
+1. **Key switch** (`lwe::LweKeySwitchKey`) from `(z, Q)` to a small binary key `s` modulo `2^20`.
+2. **Modulus switch** to `2N`, removing the publicly computable mean of the rounding error.
+3. **Blind rotation** (`rgsw::blind_rotation`): multiply a test polynomial holding the lookup table by `X^(-phase)`, one external product per coefficient of `s`.
+4. **Extraction** of the constant coefficient, an encryption of the table entry under `z` again, with noise independent of the input's.
+
+External products use an approximate signed gadget (`rgsw::SignedGadget`) and `ntt::HarveyNtt`, not the exact unsigned `GadgetDecomposition` and `Ring::mul`.
+
+| Preset | `N` | `log Q` | LWE `n`, `log q` | Gadget | Estimated margin |
+| --- | --- | --- | --- | --- | --- |
+| `message_2_carry_2` | 2048 | 54 | 864, 20 | `2^25`, 1 level | 13 std devs |
+| `message_2_carry_2_multiparty` | 4096 | 60 | 864, 20 | `2^10`, 4 levels | 12 (2 parties) to 8.9 (4 parties) |
+
+TFHE types, including evaluation keys, have no serialization format yet, except for the `mptfhe` shares.
+
 ### Serialization
 
 `phantom-schemes::serialization` encodes params/plaintexts/ciphertexts for all three schemes — real, working, and format-stable, independent of the encryption gaps above (encoding a transparent CKKS ciphertext still round-trips its `Complex64` slots correctly). CKKS's real `Plaintext`/`Ciphertext` (a `poly`/`Poly` a real one carries instead of - or, for `Ciphertext`, in addition to an intentionally empty - `slots`, see items 3/4's own notes) need their own encode/decode pair rather than reusing the transparent one: `encode_ckks_plaintext`/`encode_ckks_ciphertext` only ever write `slots`, so reusing them on a real value would silently discard its actual content instead of erroring - a gap found by `phantom-schemes/tests/cross_operations.rs`'s own cross-operation pipeline test, fixed with new `encode_ckks_plaintext_real`/`decode_ckks_plaintext_real`/`encode_ckks_ciphertext_real`/`decode_ckks_ciphertext_real` under their own domain tags (the existing transparent wire format is unchanged).
@@ -206,6 +224,12 @@ Each scheme's own `mpbfv`/`mpckks::gkg.rs`/`rkg.rs` is a thin wrapper: it suppli
 CKKS needed a real adaptation, not a port, found through two false starts rather than assumed. First: CKKS has no discrete decode step to discard noise *through* the way `mod t` does, so a pure-polynomial version of the same algebra leaves the input ciphertext's own noise `e_ct` sitting unremoved in the final result, on top of `e0_i`/`e1_i` - a real difference from BGV/BFV, not a bug, and consistent with this file's own "smudging costs CKKS precision directly" finding for `mpckks::reencryption`: the construction still caps total output noise/precision to a known, `e0_i`-dominated floor rather than eliminating it. Second: sizing the mask the same `smudging_std_dev` way `e0_i`/`e1_i` already are overflowed the Gaussian sampler once the signal being flooded was a `Delta`-scaled message rather than a small noise term (a real overflow panic hit while testing) - fixed by sampling the mask uniformly over the *entire* ciphertext ring instead (`sample_uniform`, the same primitive `derive_common_ring_element`'s own common value already uses), which needs no security-parameter sizing at all since the ring modulus is astronomically larger than any message's own scaled magnitude - strictly better hiding, and simpler.
 
 `phantom-multiparty::vss` is a real, standalone Pedersen verifiable-secret-sharing (VSS) distributed-key-generation (DKG) primitive - a genuine cryptographic building block, not a scaffold, but not itself required by `CollectiveKeyGen`'s or `ReEncryptor`'s own correctness (see each type's own doc comment): both are additive (every participant's own ordinary, independently-generated secret contributes directly), so no Shamir/VSS reconstruction is needed to keep the collective secret un-assembled - simple per-party locality already does that, and this crate's own real deployment target treats additive n-of-n as the *stronger*, default choice, not a stepping stone toward threshold reconstruction. VSS's own real, still-unwired consumer remains a genuinely different, not-yet-attempted future use: giving participants a verifiable, recoverable backup of each other's own secret shares, for whatever fault-tolerance work is wanted later - not required by anything currently wired. Built specifically so that no single party, and no infrastructure aggregating protocol messages between them, ever assembles the collective secret (not even momentarily), and so a dealer sending inconsistent shares to different recipients is cryptographically caught: each dealer samples their own random vector-valued polynomial (constant term = their own small centered-integer secret contribution, embedded directly as a Ristretto255 scalar - RLWE secret coefficients are always small enough, ternary or Gaussian-bounded, that per-ring-coefficient Shamir sharing over the curve's own ~2^252 field works without needing any RLWE modulus to be prime), publishes a compact Pedersen vector commitment (one group element per polynomial degree, covering the whole coefficient vector at once - not one commitment per coordinate), and sends each participant their own evaluation. Recipients verify each share against the public commitment before accepting it, accumulate verified shares from every dealer, and `>= threshold` participants' own combined final shares reconstruct the collective secret via Lagrange interpolation - see `crates/phantom-multiparty/src/vss/mod.rs`'s own module doc comment for the exact scheme and equations, and `docs/internal/implementation-plan.md`'s Workstream 7 items 4a/4b for the full derivation and the composability example.
+
+### Collective TFHE
+
+`mptfhe` runs TFHE under `z = sum z_p` and `s = sum s_p`. `CollectiveKeyGen` and `KeySwitchKeyGen` are one-round additive protocols over common public randomness. `BlindRotationKeyGen` follows once the joint public key exists: each party publishes RGSW encryptions of its own bits of `s_p` under that key, needing no knowledge of `z` because the gadget term for `m*z` can be added to `c1` directly. The evaluator applies all contributions in turn, so cost is linear in the number of parties.
+
+`PartialDecryptor` works on `BitCiphertext`s from `Evaluator::to_bits`, whose `Q/4` margin leaves room for 40-bit statistical smudging. Constructors reject party counts the parameters cannot support.
 
 ## Serialization format
 
