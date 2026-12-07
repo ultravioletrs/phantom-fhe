@@ -26,6 +26,8 @@ pub enum ShareKind {
     KeySwitchKeyGen,
     /// TFHE blind-rotation key share.
     BlindRotationKeyGen,
+    /// TFHE packing key share.
+    PackingKeyGen,
     /// Custom share domain.
     Custom(u32),
 }
@@ -41,6 +43,7 @@ impl ShareKind {
             Self::InteractiveBootstrap => 6,
             Self::KeySwitchKeyGen => 7,
             Self::BlindRotationKeyGen => 8,
+            Self::PackingKeyGen => 9,
             Self::Custom(tag) => tag,
         }
     }
@@ -55,6 +58,7 @@ impl ShareKind {
             6 => Self::InteractiveBootstrap,
             7 => Self::KeySwitchKeyGen,
             8 => Self::BlindRotationKeyGen,
+            9 => Self::PackingKeyGen,
             tag => Self::Custom(tag),
         }
     }

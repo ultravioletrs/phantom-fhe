@@ -424,7 +424,7 @@ The following components are not yet at production cryptographic strength:
     also assumes circular security, as TFHE always does.
   - Failure probabilities come from a heuristic average-case noise model
     (`tfhe::noise`), confirmed empirically only for the single-key preset's
-    output noise. The scheme is IND-CPA only: never reveal decryption results
+    output and encrypted-table noise. The scheme is IND-CPA only: never reveal decryption results
     of ciphertexts an adversary could have crafted.
   - `mptfhe` is n-of-n and assumes honest-but-curious parties. There are no
     proofs of correct shares, and a party choosing its public-key share last

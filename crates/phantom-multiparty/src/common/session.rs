@@ -48,6 +48,8 @@ pub enum ProtocolKind {
     KeySwitchKeyGen,
     /// Collective TFHE blind-rotation key generation.
     BlindRotationKeyGen,
+    /// Collective TFHE packing key generation.
+    PackingKeyGen,
     /// Custom protocol domain.
     Custom(u32),
 }
@@ -63,6 +65,7 @@ impl ProtocolKind {
             Self::InteractiveBootstrap => 6,
             Self::KeySwitchKeyGen => 7,
             Self::BlindRotationKeyGen => 8,
+            Self::PackingKeyGen => 9,
             Self::Custom(tag) => tag,
         }
     }
@@ -77,6 +80,7 @@ impl ProtocolKind {
             6 => Self::InteractiveBootstrap,
             7 => Self::KeySwitchKeyGen,
             8 => Self::BlindRotationKeyGen,
+            9 => Self::PackingKeyGen,
             tag => Self::Custom(tag),
         }
     }

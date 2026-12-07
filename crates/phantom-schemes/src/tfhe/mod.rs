@@ -6,6 +6,11 @@
 //! lookup that also resets the noise, so circuits can be arbitrarily deep.
 //! Evaluation needs only public [`EvaluationKeys`].
 //!
+//! The table can be encrypted too: [`Evaluator::lookup`] reads one of several
+//! encrypted cells at an encrypted index, and [`Evaluator::write`] replaces
+//! one, each with a single bootstrap. These are the primitives of an oblivious
+//! memory.
+//!
 //! Ciphertexts live under the RLWE key. Each bootstrap key-switches to a
 //! small LWE key, blind-rotates a lookup table and extracts the result back
 //! under the RLWE key. Encryption is therefore ordinary RLWE public-key
@@ -23,7 +28,7 @@ pub mod noise;
 mod params;
 mod plaintext;
 
-pub use ciphertext::{BitCiphertext, Ciphertext};
+pub use ciphertext::{BitCiphertext, Ciphertext, EncryptedTable, OneHot};
 pub use context::TfheContext;
 pub use decryptor::Decryptor;
 pub use encoder::IntegerEncoder;

@@ -1,5 +1,5 @@
-//! Blind rotation: multiplying a public test polynomial by `X^(-phase)` of an
-//! encrypted LWE sample, the core of FHEW/TFHE programmable bootstrapping
+//! Blind rotation: multiplying a public or encrypted polynomial by
+//! `X^(+-phase)` of an encrypted LWE sample, the core of FHEW/TFHE programmable bootstrapping
 //! (Chillotti-Gama-Georgieva-Izabachene, eprint 2018/421).
 //!
 //! # Collective keys
@@ -24,9 +24,9 @@ use phantom_ring::sampling::{sample_discrete_gaussian, sample_ternary, sample_un
 use phantom_ring::{Degree, Poly, Ring};
 use rand_core::{CryptoRng, RngCore};
 
-use crate::lwe::{LweCiphertext, LweParams, LweSecretKey, SwitchedLweCiphertext};
+use crate::lwe::{LweParams, LweSecretKey, SwitchedLweCiphertext};
 use crate::rgsw::{GadgetDecompositionParams, SignedGadget};
-use crate::rlwe::{PublicKey, RlweParams, SecretKey};
+use crate::rlwe::{Ciphertext, PublicKey, RlweParams, SecretKey};
 use crate::security::STANDARD_ERROR_STD_DEV;
 use crate::{LatticeError, Result};
 
@@ -213,6 +213,15 @@ impl BlindRotationContribution {
     }
 }
 
+/// Direction of a blind rotation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RotationDirection {
+    /// Multiply by `X^(-phase)`, moving coefficient `phase` to position zero.
+    Lookup,
+    /// Multiply by `X^phase`, moving coefficient zero to position `phase`.
+    Scatter,
+}
+
 /// Public blind-rotation key for the sum of its contributions' LWE keys.
 #[derive(Clone, Debug)]
 pub struct BlindRotationKey {
@@ -241,44 +250,61 @@ impl BlindRotationKey {
         })
     }
 
+    /// Returns the contributions for transport.
+    pub fn contribution_rows(&self) -> &[BlindRotationContribution] {
+        &self.contributions
+    }
+
     /// Returns the number of contributions.
     pub fn contributions(&self) -> usize {
         self.contributions.len()
     }
 
-    /// Returns an encryption of the constant coefficient of
-    /// `test_polynomial * X^(-phase)`, where `phase` is the input's phase
-    /// rescaled from the LWE modulus to `2N`.
-    pub fn rotate_and_extract(
+    /// Multiplies `polynomial` by `X^(-phase)` or `X^phase`, where `phase` is
+    /// the input's phase rescaled from the LWE modulus to `2N`.
+    ///
+    /// `polynomial` may be encrypted. Its noise carries over and the rotation
+    /// adds its own.
+    pub fn rotate(
         &self,
-        test_polynomial: &[u64],
+        polynomial: &Ciphertext,
         input: &SwitchedLweCiphertext,
-    ) -> Result<LweCiphertext> {
+        direction: RotationDirection,
+    ) -> Result<Ciphertext> {
         let params = &self.params;
         let (n, q) = (params.ring.degree(), params.ntt.modulus());
-        if test_polynomial.len() != n || input.mask.len() != params.lwe.dimension() {
+        let [c0, c1] = polynomial.value() else {
+            return Err(LatticeError::DimensionMismatch);
+        };
+        params.ring.check_poly(c0)?;
+        params.ring.check_poly(c1)?;
+        if input.mask.len() != params.lwe.dimension() {
             return Err(LatticeError::DimensionMismatch);
         }
         let (mask, body) = self.switch_to_rotation_modulus(input);
+        // Both exponents are in terms of multiplication by X^exponent.
+        let exponent = |phase: usize| match direction {
+            RotationDirection::Lookup => (2 * n - phase) % (2 * n),
+            RotationDirection::Scatter => phase,
+        };
 
-        let mut accumulator = [vec![0u64; n], vec![0u64; n]];
-        rotate_left(test_polynomial, body, q, &mut accumulator[0]);
-
+        let mut accumulator =
+            [c0, c1].map(|poly| multiply_by_monomial(&poly.coeffs()[0], exponent(body), q));
         let mut scratch = Scratch::new(n, params.gadget.levels());
-        for (i, &exponent) in mask.iter().enumerate() {
-            if exponent == 0 {
+        for (i, &phase) in mask.iter().enumerate() {
+            if phase == 0 {
                 continue;
             }
             for contribution in &self.contributions {
                 let rgsw = &contribution.rows[i * params.rgsw_len()..][..params.rgsw_len()];
-                params.rotate_if_set(rgsw, 2 * n - exponent, &mut accumulator, &mut scratch);
+                params.rotate_if_set(rgsw, exponent(phase), &mut accumulator, &mut scratch);
             }
         }
-        Ok(LweCiphertext::from_components(
-            &accumulator[0],
-            &accumulator[1],
-            q,
-        ))
+        let [c0, c1] = accumulator;
+        Ok(Ciphertext::new(vec![
+            Poly::from_coeffs(vec![c0])?,
+            Poly::from_coeffs(vec![c1])?,
+        ]))
     }
 
     /// Rounds a ciphertext to modulus `2N`.
@@ -376,15 +402,17 @@ impl BlindRotationParams {
     }
 }
 
-/// Writes `poly * X^(-amount)` for `amount` in `0..2N`.
-fn rotate_left(poly: &[u64], amount: usize, q: u64, out: &mut [u64]) {
+/// Returns `poly * X^exponent` for `exponent` in `0..2N`.
+fn multiply_by_monomial(poly: &[u64], exponent: usize, q: u64) -> Vec<u64> {
     let n = poly.len();
-    for (i, out) in out.iter_mut().enumerate() {
-        let source = (i + amount) % (2 * n);
-        *out = if source < n {
-            poly[source]
-        } else {
-            neg_mod(poly[source - n], q)
-        };
-    }
+    (0..n)
+        .map(|i| {
+            let source = (i + 2 * n - exponent) % (2 * n);
+            if source < n {
+                poly[source]
+            } else {
+                neg_mod(poly[source - n], q)
+            }
+        })
+        .collect()
 }

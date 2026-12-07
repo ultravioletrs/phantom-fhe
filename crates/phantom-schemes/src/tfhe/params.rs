@@ -110,6 +110,13 @@ impl TfheParams {
         TfheParamsBuilder::default()
     }
 
+    /// Returns the largest [`super::Ciphertext::noise_weight`] the evaluator
+    /// accepts. [`super::noise::bootstrap_margin_std_devs`] assumes inputs
+    /// this noisy.
+    pub fn max_noise_weight(&self) -> f64 {
+        4.0 * self.plaintext_modulus() as f64
+    }
+
     /// Returns the polynomial ring.
     pub const fn ring(&self) -> &Ring {
         self.rlwe.ring()

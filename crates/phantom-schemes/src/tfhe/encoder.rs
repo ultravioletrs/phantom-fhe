@@ -22,7 +22,24 @@ impl IntegerEncoder {
                 "TFHE message must be below the message modulus",
             ));
         }
-        Ok(Plaintext::new(self.params.scale(message)))
+        Ok(Plaintext::new(
+            self.params.scale(message),
+            self.params.message_modulus() - 1,
+        ))
+    }
+
+    /// Encodes a value that may fill the whole plaintext space, such as a
+    /// table index. It leaves no carry room for additions.
+    pub fn encode_full(&self, value: u64) -> Result<Plaintext> {
+        if value >= self.params.plaintext_modulus() {
+            return Err(SchemesError::InvalidParameters(
+                "TFHE value must be below the plaintext modulus",
+            ));
+        }
+        Ok(Plaintext::new(
+            self.params.scale(value),
+            self.params.plaintext_modulus() - 1,
+        ))
     }
 
     /// Decodes the full value, including anything in the carry space.

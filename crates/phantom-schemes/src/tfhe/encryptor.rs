@@ -40,8 +40,8 @@ impl Encryptor {
         let ciphertext = self.inner.encrypt(&rlwe::Plaintext::new(message), rng)?;
         Ok(Ciphertext {
             inner: LweCiphertext::extract_constant(ring, &ciphertext)?,
-            max_value: self.params.message_modulus() - 1,
-            noise_weight: 1,
+            max_value: plaintext.max_value(),
+            noise_weight: 1.0,
         })
     }
 }

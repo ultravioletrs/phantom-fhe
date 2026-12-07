@@ -10,7 +10,7 @@ use phantom_multiparty::common::{
     ShareAggregator, ShareKind,
 };
 use phantom_multiparty::mptfhe::{
-    BlindRotationKeyGen, CollectiveKeyGen, KeySwitchKeyGen, PartialDecryptor,
+    BlindRotationKeyGen, CollectiveKeyGen, KeySwitchKeyGen, PackingKeyGen, PartialDecryptor,
 };
 use phantom_multiparty::MultipartyError;
 use phantom_schemes::tfhe::{
@@ -110,13 +110,21 @@ impl Setup {
         });
         let key_switch = kskg.aggregate_key(shares).unwrap();
 
+        let s = session(4, ProtocolKind::PackingKeyGen, count);
+        let pkg = PackingKeyGen::new(params.clone(), s.clone());
+        let shares = collect(&s, ShareKind::PackingKeyGen, &mut parties, |p| {
+            pkg.create_share(p.id, &p.secret, &mut p.guard, &mut p.rng)
+                .unwrap()
+        });
+        let packing = pkg.aggregate_key(shares).unwrap();
+
         let s = session(3, ProtocolKind::BlindRotationKeyGen, count);
         let brkg = BlindRotationKeyGen::new(params, s.clone()).unwrap();
         let shares = collect(&s, ShareKind::BlindRotationKeyGen, &mut parties, |p| {
             brkg.create_share(p.id, &p.secret, &public, &mut p.guard, &mut p.rng)
                 .unwrap()
         });
-        let keys = EvaluationKeys::new(key_switch, brkg.aggregate_key(shares).unwrap());
+        let keys = EvaluationKeys::new(key_switch, brkg.aggregate_key(shares).unwrap(), packing);
         assert_eq!(keys.parties(), count);
 
         Self {
@@ -182,6 +190,11 @@ fn two_to_four_parties_compute_and_decrypt_together() {
                 .unwrap();
             let smaller = setup.evaluator.select(&less, &cx, &cy).unwrap();
             assert_eq!(setup.decrypt(&smaller), x.min(y), "{count} parties");
+
+            let table = setup.evaluator.build_table(&[&cy, &cx, &cy, &cy]).unwrap();
+            let entry = setup.evaluator.lookup(&cx, &table).unwrap();
+            let expected = if x == 1 { x } else { y };
+            assert_eq!(setup.decrypt(&entry), expected, "{count} parties");
         }
     }
 }

@@ -27,24 +27,32 @@ impl LweCiphertext {
 
     /// Extracts the constant coefficient of an RLWE ciphertext.
     pub fn extract_constant(ring: &Ring, ciphertext: &rlwe::Ciphertext) -> Result<Self> {
+        Self::extract(ring, ciphertext, 0)
+    }
+
+    /// Extracts the coefficient of `X^index` of an RLWE ciphertext.
+    pub fn extract(ring: &Ring, ciphertext: &rlwe::Ciphertext, index: usize) -> Result<Self> {
         let ([modulus], [c0, c1]) = (ring.moduli(), ciphertext.value()) else {
             return Err(LatticeError::DimensionMismatch);
         };
         ring.check_poly(c0)?;
         ring.check_poly(c1)?;
-        Ok(Self::from_components(
-            &c0.coeffs()[0],
-            &c1.coeffs()[0],
-            modulus.value(),
-        ))
-    }
-
-    pub(crate) fn from_components(c0: &[u64], c1: &[u64], q: u64) -> Self {
-        // (c1 * s)[0] = c1[0]*s[0] - sum_{j>0} c1[N-j]*s[j]
-        let mask = core::iter::once(c1[0])
-            .chain(c1[1..].iter().rev().map(|&c| neg_mod(c, q)))
+        if index >= ring.degree() {
+            return Err(LatticeError::DimensionMismatch);
+        }
+        let q = modulus.value();
+        // (c1*s)[k] = sum_{j<=k} c1[k-j]*s[j] - sum_{j>k} c1[N+k-j]*s[j]
+        let (low, high) = c1.coeffs()[0].split_at(index + 1);
+        let mask = low
+            .iter()
+            .rev()
+            .copied()
+            .chain(high.iter().rev().map(|&c| neg_mod(c, q)))
             .collect();
-        Self { mask, body: c0[0] }
+        Ok(Self {
+            mask,
+            body: c0.coeffs()[0][index],
+        })
     }
 
     /// Returns the mask.

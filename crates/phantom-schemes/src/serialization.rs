@@ -2,12 +2,16 @@
 
 use std::io::Cursor;
 
+use phantom_lattice::lwe::{LweCiphertext, LweKeySwitchKey, LwePackingKey, LweParams};
+use phantom_lattice::rgsw::{
+    BlindRotationContribution, BlindRotationKey, GadgetDecompositionParams,
+};
 use phantom_lattice::rlwe;
 use phantom_ring::{Degree, Modulus, Poly, Ring};
 use phantom_utils::buffer::{BufferReader, BufferWriter};
 use phantom_utils::serialization::{DomainTag, SerializationHeader, Version};
 
-use crate::{bfv, bgv, ckks, Result, SchemesError};
+use crate::{bfv, bgv, ckks, tfhe, Result, SchemesError};
 
 const VERSION: Version = Version::new(1);
 const BGV_PARAMS: DomainTag = DomainTag::from_array(*b"BGVPRM01");
@@ -21,6 +25,15 @@ const BFV_CT: DomainTag = DomainTag::from_array(*b"BFVCTXT1");
 const CKKS_CT: DomainTag = DomainTag::from_array(*b"CKKSCT01");
 const CKKS_PT_REAL: DomainTag = DomainTag::from_array(*b"CKKPLR01");
 const CKKS_CT_REAL: DomainTag = DomainTag::from_array(*b"CKKCTR01");
+const TFHE_PARAMS: DomainTag = DomainTag::from_array(*b"TFHEPR01");
+const TFHE_CT: DomainTag = DomainTag::from_array(*b"TFHECT01");
+const TFHE_EVK: DomainTag = DomainTag::from_array(*b"TFHEEK01");
+
+/// Largest TFHE ring degree and LWE dimension accepted from untrusted bytes,
+/// so that decoding cannot be made to allocate without limit.
+const MAX_TFHE_DIMENSION: usize = 1 << 14;
+/// Largest number of collective-key contributions accepted.
+const MAX_TFHE_PARTIES: usize = 64;
 
 /// Encodes BGV parameters.
 pub fn encode_bgv_params(params: &bgv::BgvParams) -> Result<Vec<u8>> {
@@ -74,6 +87,174 @@ pub fn decode_ckks_params(bytes: &[u8]) -> Result<ckks::CkksParams> {
         _ => return Err(SchemesError::InvalidParameters("invalid CKKS boolean")),
     };
     ckks::CkksParams::new(ring, scale, conjugate_invariant)
+}
+
+/// Encodes TFHE parameters.
+pub fn encode_tfhe_params(params: &tfhe::TfheParams) -> Result<Vec<u8>> {
+    let mut writer = writer(TFHE_PARAMS)?;
+    writer.write_u64_le(params.ring().degree() as u64)?;
+    writer.write_u64_le(params.ciphertext_modulus())?;
+    writer.write_u64_le(params.lwe_params().dimension() as u64)?;
+    writer.write_u32_le(params.lwe_params().log_modulus())?;
+    for gadget in [
+        params.key_switch_decomposition(),
+        params.blind_rotation_decomposition(),
+    ] {
+        writer.write_u32_le(gadget.base_log())?;
+        writer.write_u64_le(gadget.levels() as u64)?;
+    }
+    writer.write_u64_le(params.message_modulus())?;
+    writer.write_u64_le(params.carry_modulus())?;
+    Ok(writer.into_inner())
+}
+
+/// Decodes TFHE parameters.
+pub fn decode_tfhe_params(bytes: &[u8]) -> Result<tfhe::TfheParams> {
+    let mut reader = reader(bytes, TFHE_PARAMS)?;
+    let degree = read_tfhe_dimension(&mut reader)?;
+    let modulus = Modulus::new(reader.read_u64_le()?)?;
+    let dimension = read_tfhe_dimension(&mut reader)?;
+    let lwe = LweParams::new(dimension, reader.read_u32_le()?)?;
+    let mut gadget = || -> Result<GadgetDecompositionParams> {
+        let base_log = reader.read_u32_le()?;
+        let levels = read_tfhe_dimension(&mut reader)?;
+        Ok(GadgetDecompositionParams::new(base_log, levels)?)
+    };
+    let (key_switch, blind_rotation) = (gadget()?, gadget()?);
+    let (message_modulus, carry_modulus) = (reader.read_u64_le()?, reader.read_u64_le()?);
+    tfhe::TfheParams::new(
+        Ring::new_ntt(Degree::new(degree)?, vec![modulus])?,
+        lwe,
+        key_switch,
+        blind_rotation,
+        message_modulus,
+        carry_modulus,
+    )
+}
+
+/// Encodes a TFHE ciphertext.
+pub fn encode_tfhe_ciphertext(ciphertext: &tfhe::Ciphertext) -> Result<Vec<u8>> {
+    let mut writer = writer(TFHE_CT)?;
+    writer.write_u64_le(ciphertext.max_value)?;
+    write_f64(&mut writer, ciphertext.noise_weight)?;
+    writer.write_u64_le(ciphertext.inner.body())?;
+    for &value in ciphertext.inner.mask() {
+        writer.write_u64_le(value)?;
+    }
+    Ok(writer.into_inner())
+}
+
+/// Decodes a TFHE ciphertext for `params`.
+///
+/// The value bound and noise estimate are the sender's claims. A false claim
+/// can make results wrong, not reveal anything.
+pub fn decode_tfhe_ciphertext(params: &tfhe::TfheParams, bytes: &[u8]) -> Result<tfhe::Ciphertext> {
+    let mut reader = reader(bytes, TFHE_CT)?;
+    let max_value = reader.read_u64_le()?;
+    let noise_weight = read_f64(&mut reader)?;
+    let limit = params.plaintext_modulus();
+    if max_value >= limit || !(0.0..=limit as f64).contains(&noise_weight) {
+        return Err(SchemesError::CarryOverflow);
+    }
+    let q = params.ciphertext_modulus();
+    let body = read_reduced(&mut reader, 1, q)?[0];
+    let mask = read_reduced(&mut reader, params.ring().degree(), q)?;
+    finish(reader)?;
+    Ok(tfhe::Ciphertext {
+        inner: LweCiphertext::new(mask, body),
+        max_value,
+        noise_weight,
+    })
+}
+
+/// Encodes TFHE evaluation keys, which are public.
+pub fn encode_tfhe_evaluation_keys(keys: &tfhe::EvaluationKeys) -> Result<Vec<u8>> {
+    let mut writer = writer(TFHE_EVK)?;
+    writer.write_u64_le(keys.parties() as u64)?;
+    let key_switch = &keys.key_switch;
+    for &value in key_switch.masks().iter().chain(key_switch.bodies()) {
+        writer.write_u32_le(value)?;
+    }
+    let contributions = keys.blind_rotation.contribution_rows();
+    let rows = contributions.iter().flat_map(|c| c.rows());
+    for &value in rows.chain(keys.packing.rows()) {
+        writer.write_u64_le(value)?;
+    }
+    Ok(writer.into_inner())
+}
+
+/// Decodes TFHE evaluation keys for `params`.
+pub fn decode_tfhe_evaluation_keys(
+    params: &tfhe::TfheParams,
+    bytes: &[u8],
+) -> Result<tfhe::EvaluationKeys> {
+    let mut reader = reader(bytes, TFHE_EVK)?;
+    let parties = reader.read_u64_le()?;
+    if parties == 0 || parties > MAX_TFHE_PARTIES as u64 {
+        return Err(SchemesError::InvalidParameters("invalid TFHE party count"));
+    }
+    let (ring, q) = (params.ring(), params.ciphertext_modulus());
+    let rows = ring.degree() * params.key_switch_decomposition().levels();
+    let mut words = |count: usize| -> Result<Vec<u32>> {
+        (0..count).map(|_| Ok(reader.read_u32_le()?)).collect()
+    };
+    let masks = words(rows * params.lwe_params().dimension())?;
+    let bodies = words(rows)?;
+    let key_switch = LweKeySwitchKey::from_parts(
+        ring,
+        params.lwe_params(),
+        params.key_switch_decomposition(),
+        masks,
+        bodies,
+    )?;
+    let blind_rotation_params = params.blind_rotation_params()?;
+    let contributions = (0..parties)
+        .map(|_| {
+            let rows = read_reduced(&mut reader, blind_rotation_params.contribution_len(), q)?;
+            Ok(BlindRotationContribution::from_rows(
+                &blind_rotation_params,
+                rows,
+            )?)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let blind_rotation = BlindRotationKey::new(blind_rotation_params, contributions)?;
+    let packing_rows = read_reduced(&mut reader, LwePackingKey::rows_len(ring), q)?;
+    let packing = LwePackingKey::from_rows(params.rlwe_params(), packing_rows)?;
+    finish(reader)?;
+    Ok(tfhe::EvaluationKeys::new(
+        key_switch,
+        blind_rotation,
+        packing,
+    ))
+}
+
+fn read_tfhe_dimension(reader: &mut BufferReader<Cursor<&[u8]>>) -> Result<usize> {
+    match reader.read_u64_le()? {
+        value if value <= MAX_TFHE_DIMENSION as u64 => Ok(value as usize),
+        _ => Err(SchemesError::InvalidParameters("TFHE dimension too large")),
+    }
+}
+
+/// Reads `count` residues, growing the buffer only as bytes actually arrive.
+fn read_reduced(
+    reader: &mut BufferReader<Cursor<&[u8]>>,
+    count: usize,
+    modulus: u64,
+) -> Result<Vec<u64>> {
+    (0..count)
+        .map(|_| match reader.read_u64_le()? {
+            value if value < modulus => Ok(value),
+            _ => Err(SchemesError::InvalidParameters("residue out of range")),
+        })
+        .collect()
+}
+
+fn finish(reader: BufferReader<Cursor<&[u8]>>) -> Result<()> {
+    let cursor = reader.into_inner();
+    if cursor.position() != cursor.get_ref().len() as u64 {
+        return Err(SchemesError::InvalidParameters("trailing bytes"));
+    }
+    Ok(())
 }
 
 /// Encodes a BGV plaintext.

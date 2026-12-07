@@ -118,7 +118,10 @@ impl LweKeySwitchKey {
             return Err(LatticeError::DimensionMismatch);
         };
         let rows = ring.degree() * decomposition.levels();
-        if bodies.len() != rows || masks.len() != rows * params.dimension() {
+        if bodies.len() != rows
+            || masks.len() != rows * params.dimension()
+            || masks.iter().chain(&bodies).any(|&v| v > params.mask())
+        {
             return Err(LatticeError::DimensionMismatch);
         }
         Ok(Self {
@@ -133,6 +136,16 @@ impl LweKeySwitchKey {
     /// Returns the target LWE parameters.
     pub const fn params(&self) -> LweParams {
         self.params
+    }
+
+    /// Returns the row masks for transport.
+    pub fn masks(&self) -> &[u32] {
+        &self.masks
+    }
+
+    /// Returns the row bodies for transport.
+    pub fn bodies(&self) -> &[u32] {
+        &self.bodies
     }
 
     /// Switches `input` to the small key and modulus.

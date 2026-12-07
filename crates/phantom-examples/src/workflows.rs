@@ -747,6 +747,7 @@ fn protocol_tag(protocol: ProtocolKind) -> u32 {
         ProtocolKind::InteractiveBootstrap => 6,
         ProtocolKind::KeySwitchKeyGen => 7,
         ProtocolKind::BlindRotationKeyGen => 8,
+        ProtocolKind::PackingKeyGen => 9,
         ProtocolKind::Custom(tag) => tag,
     }
 }

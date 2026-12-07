@@ -1,6 +1,6 @@
 //! TFHE key generation.
 
-use phantom_lattice::lwe::{LweKeySwitchKey, LweSecretKey};
+use phantom_lattice::lwe::{LweKeySwitchKey, LwePackingKey, LweSecretKey};
 use phantom_lattice::rgsw::{BlindRotationContribution, BlindRotationKey};
 use phantom_lattice::rlwe::{KeyGenerator, PublicKey, SecretDistribution, SecretKey};
 use rand_core::{CryptoRng, RngCore};
@@ -31,14 +31,20 @@ pub struct TfheKeyPair {
 pub struct EvaluationKeys {
     pub(crate) key_switch: LweKeySwitchKey,
     pub(crate) blind_rotation: BlindRotationKey,
+    pub(crate) packing: LwePackingKey,
 }
 
 impl EvaluationKeys {
-    /// Combines a key-switching key and a blind-rotation key.
-    pub const fn new(key_switch: LweKeySwitchKey, blind_rotation: BlindRotationKey) -> Self {
+    /// Combines the three public keys.
+    pub const fn new(
+        key_switch: LweKeySwitchKey,
+        blind_rotation: BlindRotationKey,
+        packing: LwePackingKey,
+    ) -> Self {
         Self {
             key_switch,
             blind_rotation,
+            packing,
         }
     }
 
@@ -96,6 +102,7 @@ impl TfheKeyGenerator {
             BlindRotationContribution::with_secret_key(&params, &secret.lwe, &secret.rlwe, rng)?;
         let blind_rotation =
             BlindRotationKey::new(params, vec![contribution]).map_err(SchemesError::from)?;
-        Ok(EvaluationKeys::new(key_switch, blind_rotation))
+        let packing = LwePackingKey::generate(self.params.rlwe_params(), &secret.rlwe, rng)?;
+        Ok(EvaluationKeys::new(key_switch, blind_rotation, packing))
     }
 }

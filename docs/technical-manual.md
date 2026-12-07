@@ -125,10 +125,14 @@ External products use an approximate signed gadget (`rgsw::SignedGadget`) and `n
 
 | Preset | `N` | `log Q` | LWE `n`, `log q` | Gadget | Estimated margin |
 | --- | --- | --- | --- | --- | --- |
-| `message_2_carry_2` | 2048 | 54 | 864, 20 | `2^25`, 1 level | 13 std devs |
-| `message_2_carry_2_multiparty` | 4096 | 60 | 864, 20 | `2^10`, 4 levels | 12 (2 parties) to 8.9 (4 parties) |
+| `message_2_carry_2` | 2048 | 54 | 864, 20 | `2^25`, 1 level | 11.7 std devs |
+| `message_2_carry_2_multiparty` | 4096 | 60 | 864, 20 | `2^10`, 4 levels | 12.5 (2 parties) to 8.9 (4 parties) |
 
-TFHE types, including evaluation keys, have no serialization format yet, except for the `mptfhe` shares.
+**Encrypted tables.** `build_table` packs up to `p` LWE ciphertexts into one RLWE ciphertext (`LwePackingKey`, the tree of Chen-Dai-Kim-Song) and repeats entry `i` over the window of rotations that index `i` can land on. `lookup` blind-rotates that ciphertext instead of a public test polynomial, so neither index nor entry is revealed. `write` rotates an encryption of `new - old` the other way and adds one coefficient to every cell. `one_hot` does the same with the constant one, and `choose_table` uses its bits to select among public tables. Each rotation costs one bootstrap, and packing a few percent of one.
+
+Unlike a lookup in a public table, these operations do not reset noise: the output keeps the entry's noise and adds a bootstrap's. `Ciphertext::noise_weight` tracks this, and `refresh` resets it.
+
+Evaluation keys, parameters and ciphertexts have canonical encodings (see the tag catalog). Secret keys have none.
 
 ### Serialization
 
@@ -227,7 +231,7 @@ CKKS needed a real adaptation, not a port, found through two false starts rather
 
 ### Collective TFHE
 
-`mptfhe` runs TFHE under `z = sum z_p` and `s = sum s_p`. `CollectiveKeyGen` and `KeySwitchKeyGen` are one-round additive protocols over common public randomness. `BlindRotationKeyGen` follows once the joint public key exists: each party publishes RGSW encryptions of its own bits of `s_p` under that key, needing no knowledge of `z` because the gadget term for `m*z` can be added to `c1` directly. The evaluator applies all contributions in turn, so cost is linear in the number of parties.
+`mptfhe` runs TFHE under `z = sum z_p` and `s = sum s_p`. `CollectiveKeyGen`, `KeySwitchKeyGen` and `PackingKeyGen` are one-round additive protocols over common public randomness. `BlindRotationKeyGen` follows once the joint public key exists: each party publishes RGSW encryptions of its own bits of `s_p` under that key, needing no knowledge of `z` because the gadget term for `m*z` can be added to `c1` directly. The evaluator applies all contributions in turn, so cost is linear in the number of parties.
 
 `PartialDecryptor` works on `BitCiphertext`s from `Evaluator::to_bits`, whose `Q/4` margin leaves room for 40-bit statistical smudging. Constructors reject party counts the parameters cannot support.
 
@@ -265,6 +269,9 @@ After the header, each format writes its fields with `BufferWriter`'s determinis
 | `CKKSCT01` | `phantom_schemes::ckks::Ciphertext` | `phantom-schemes` | `encode_ckks_ciphertext` / `decode_ckks_ciphertext` |
 | `CKKPLR01` | `phantom_schemes::ckks::Plaintext` (real) | `phantom-schemes` | `encode_ckks_plaintext_real` / `decode_ckks_plaintext_real` |
 | `CKKCTR01` | `phantom_schemes::ckks::Ciphertext` (real) | `phantom-schemes` | `encode_ckks_ciphertext_real` / `decode_ckks_ciphertext_real` |
+| `TFHEPR01` | `phantom_schemes::tfhe::TfheParams` | `phantom-schemes` | `encode_tfhe_params` / `decode_tfhe_params` |
+| `TFHECT01` | `phantom_schemes::tfhe::Ciphertext` | `phantom-schemes` | `encode_tfhe_ciphertext` / `decode_tfhe_ciphertext` |
+| `TFHEEK01` | `phantom_schemes::tfhe::EvaluationKeys` | `phantom-schemes` | `encode_tfhe_evaluation_keys` / `decode_tfhe_evaluation_keys` |
 | `CIRPOLY1` | `phantom_circuits::common::PolynomialEvalPlan` | `phantom-circuits` | `encode_polynomial_eval_plan` / `decode_polynomial_eval_plan` |
 | `CIRBSGS1` | `phantom_circuits::common::BabyStepGiantStepPlan` | `phantom-circuits` | `encode_bsgs_plan` / `decode_bsgs_plan` |
 | `CKKSBTP1` | `phantom_bootstrapping::ckks::BootstrapParams` | `phantom-bootstrapping` | `encode_ckks_bootstrap_params` / `decode_ckks_bootstrap_params` |

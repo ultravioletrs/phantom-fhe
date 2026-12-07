@@ -21,7 +21,10 @@ impl Decryptor {
 
     /// Decrypts a ciphertext to its noisy encoded plaintext.
     pub fn decrypt(&self, ciphertext: &Ciphertext) -> Result<Plaintext> {
-        Ok(Plaintext::new(self.phase(&ciphertext.inner)?))
+        Ok(Plaintext::new(
+            self.phase(&ciphertext.inner)?,
+            ciphertext.max_value,
+        ))
     }
 
     /// Decrypts a bit ciphertext.
@@ -34,8 +37,9 @@ impl Decryptor {
     /// Returns the signed distance of the phase from the nearest encoded
     /// value, for measuring noise.
     pub fn decrypt_phase_error(&self, ciphertext: &Ciphertext) -> Result<f64> {
-        let phase = self.phase(&ciphertext.inner)?;
-        let value = IntegerEncoder::new(self.params.clone()).decode_u64(&Plaintext::new(phase));
+        let plaintext = self.decrypt(ciphertext)?;
+        let phase = plaintext.value();
+        let value = IntegerEncoder::new(self.params.clone()).decode_u64(&plaintext);
         let q = i128::from(self.params.ciphertext_modulus());
         let error = (i128::from(phase) - i128::from(self.params.scale(value))).rem_euclid(q);
         Ok(if error > q / 2 { error - q } else { error } as f64)

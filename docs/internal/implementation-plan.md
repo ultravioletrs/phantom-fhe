@@ -855,7 +855,9 @@ Owned areas: `phantom-ring/src/ntt/harvey.rs`, `phantom-lattice/src/lwe/`, `phan
 
 Done: programmable bootstrapping, univariate and bivariate lookup tables, 128-bit single-key preset, noise estimates (`phantom-schemes/tests/phase19_tfhe.rs`).
 
-Open: evaluation-key and ciphertext serialization, multi-digit integers in `phantom-circuits::tfhe`, Criterion benchmarks, a lattice-estimator run for the LWE parameters.
+Also done: encrypted tables (`phantom-lattice/src/lwe/packing.rs`), serialization of parameters, ciphertexts and evaluation keys.
+
+Open: multi-digit integers in `phantom-circuits::tfhe`, Criterion benchmarks, a lattice-estimator run for the LWE parameters.
 
 ## Phase 20 - TFHE Multiparty
 

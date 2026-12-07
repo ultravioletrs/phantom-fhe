@@ -52,7 +52,8 @@ pub fn bootstrap_margin_std_devs(params: &TfheParams, parties: usize) -> f64 {
     let secret_variance = TERNARY_VARIANCE * parties_f;
 
     // Everything below is relative to its own modulus.
-    let input = p * bootstrap_output_std_dev(params, parties) / params.ciphertext_modulus() as f64;
+    let input = params.max_noise_weight() * bootstrap_output_std_dev(params, parties)
+        / params.ciphertext_modulus() as f64;
     let key_rows = n * levels * (base * base + 2.0) / 12.0 * ERROR_VARIANCE * parties_f
         / 4f64.powi(lwe.log_modulus() as i32);
     let key_rounding = base.powf(-2.0 * levels) / 12.0 * n * secret_variance;

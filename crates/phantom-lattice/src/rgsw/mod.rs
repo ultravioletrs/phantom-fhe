@@ -8,7 +8,9 @@ pub mod key;
 pub mod params;
 pub mod signed_gadget;
 
-pub use blind_rotation::{BlindRotationContribution, BlindRotationKey, BlindRotationParams};
+pub use blind_rotation::{
+    BlindRotationContribution, BlindRotationKey, BlindRotationParams, RotationDirection,
+};
 pub use ciphertext::RgswCiphertext;
 pub use decomposition::{GadgetDecomposition, GadgetDecompositionParams};
 pub use external_product::external_product;

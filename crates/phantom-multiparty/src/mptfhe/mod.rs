@@ -4,8 +4,9 @@
 //! scheme runs under the *sum* of those keys, which nobody ever computes.
 //! Setup takes two rounds:
 //!
-//! 1. [`CollectiveKeyGen`] yields the joint public encryption key, and
-//!    [`KeySwitchKeyGen`] the joint key-switching key.
+//! 1. [`CollectiveKeyGen`] yields the joint public encryption key,
+//!    [`KeySwitchKeyGen`] the joint key-switching key and [`PackingKeyGen`]
+//!    the joint packing key.
 //! 2. [`BlindRotationKeyGen`]: every party encrypts its own LWE key bits under
 //!    the joint public key.
 //!
@@ -30,6 +31,7 @@ pub mod brkg;
 pub mod ckg;
 pub mod kskg;
 pub mod partial_decrypt;
+pub mod pkg;
 
 mod wire;
 
@@ -37,3 +39,4 @@ pub use brkg::BlindRotationKeyGen;
 pub use ckg::CollectiveKeyGen;
 pub use kskg::KeySwitchKeyGen;
 pub use partial_decrypt::PartialDecryptor;
+pub use pkg::PackingKeyGen;

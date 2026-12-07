@@ -13,11 +13,13 @@ rather than semver bumps.
 
 - **TFHE** (`phantom_schemes::tfhe`): exact small integers with programmable bootstrapping, so circuits have no depth limit. Built on a new `phantom_lattice::lwe` module, `phantom_lattice::rgsw::blind_rotation` and the `phantom_ring::ntt::HarveyNtt` engine. Includes a 128-bit single-key preset.
 - **Collective TFHE** (`phantom_multiparty::mptfhe`): n-of-n key generation, non-interactive evaluation and collective decryption for up to 4 parties at the 128-bit collective preset.
+- **Encrypted tables for TFHE**: `Evaluator::{build_table, lookup, write, one_hot, choose_table, refresh}` read and write encrypted cells at an encrypted index, and apply a secret function, for one bootstrap each. They rest on `phantom_lattice::lwe::LwePackingKey`, which packs LWE ciphertexts into one RLWE ciphertext, with a collective version in `mptfhe::PackingKeyGen`.
+- Canonical encodings for TFHE parameters, ciphertexts and evaluation keys, so evaluation can run in a process that never had the secret key.
 - `ShareAggregator::into_complete_shares`, which requires a share from every participant regardless of the session threshold.
 
 ### Changed
 
-- `ProtocolKind` and `ShareKind` gained `KeySwitchKeyGen` (tag 7) and `BlindRotationKeyGen` (tag 8). Exhaustive matches need new arms, and `Custom(7)`/`Custom(8)` now decode to these variants.
+- `ProtocolKind` and `ShareKind` gained `KeySwitchKeyGen` (tag 7), `BlindRotationKeyGen` (tag 8) and `PackingKeyGen` (tag 9). Exhaustive matches need new arms, and `Custom(7)` to `Custom(9)` now decode to these variants.
 
 ## 0.2.0 - Beta (2026-09-06)
 
