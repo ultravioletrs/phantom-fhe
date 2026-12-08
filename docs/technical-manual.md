@@ -167,7 +167,7 @@ Bootstraps per second at `message_2_carry_2`, on an Intel Core Ultra 9 185H lapt
 
 A GPU takes nearly as long for one rotation as for 16, so it needs many bootstraps at once, from more threads than there are cores. A single thread gets 19 per second. To measure your own: `cargo run --release -p phantom-gpu --example throughput`.
 
-No other GPU has been tested. At the collective preset, only keys with a shortened LWE dimension have been run on the GPU.
+No other GPU has been tested. With two parties' keys at `message_2_carry_2_multiparty`, the same GPU took 1.6 seconds for 16 bootstraps at once. The test is `secure_preset_works_for_two_parties_on_a_gpu` in `phantom-multiparty`; it needs about 2 GiB of memory and only runs on request.
 
 ### Serialization
 

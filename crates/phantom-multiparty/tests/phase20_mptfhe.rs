@@ -1,8 +1,8 @@
 //! Collective TFHE tests.
 //!
 //! Functional tests use a small *insecure* parameter set. The 128-bit preset
-//! is exercised by the ignored test, which needs about 4 GiB of memory:
-//! `cargo test --release -p phantom-multiparty --test phase20_mptfhe -- --ignored`.
+//! is exercised by the ignored tests, which need about 2 GiB of memory each:
+//! `cargo test --release -p phantom-multiparty --test phase20_mptfhe -- --ignored --test-threads 1`.
 
 use phantom_lattice::security::RECOMMENDED_STATISTICAL_SECURITY_BITS;
 use phantom_multiparty::common::{
@@ -81,6 +81,15 @@ fn collect(
 
 impl Setup {
     fn new(params: TfheParams, count: usize) -> Self {
+        Self::with_keys(params, count, |_| ())
+    }
+
+    /// Lets `prepare` change the evaluation keys before they are used.
+    fn with_keys(
+        params: TfheParams,
+        count: usize,
+        prepare: impl FnOnce(&mut EvaluationKeys),
+    ) -> Self {
         let context = TfheContext::new(params.clone());
         let mut parties: Vec<Party> = (1..=count as u64)
             .map(|id| {
@@ -124,8 +133,10 @@ impl Setup {
             brkg.create_share(p.id, &p.secret, &public, &mut p.guard, &mut p.rng)
                 .unwrap()
         });
-        let keys = EvaluationKeys::new(key_switch, brkg.aggregate_key(shares).unwrap(), packing);
+        let mut keys =
+            EvaluationKeys::new(key_switch, brkg.aggregate_key(shares).unwrap(), packing);
         assert_eq!(keys.parties(), count);
+        prepare(&mut keys);
 
         Self {
             encryptor: context.encryptor(public),
@@ -311,7 +322,7 @@ fn presets_enforce_their_party_limits() {
 }
 
 #[test]
-#[ignore = "128-bit parameters: run in release mode with about 4 GiB free"]
+#[ignore = "128-bit parameters: run in release mode with about 2 GiB free"]
 fn secure_preset_works_for_two_parties() {
     let start = std::time::Instant::now();
     let mut setup = Setup::new(TfheParams::message_2_carry_2_multiparty().unwrap(), 2);
@@ -322,5 +333,33 @@ fn secure_preset_works_for_two_parties() {
         let product = setup.evaluator.mul(&cx, &cy).unwrap();
         println!("bootstrap {:.1?}", start.elapsed());
         assert_eq!(setup.decrypt(&product), x * y % 4);
+    }
+}
+
+/// Runs all products at once, since a GPU computes rotations in batches.
+#[test]
+#[ignore = "128-bit parameters: run in release mode with a GPU and about 2 GiB free"]
+fn secure_preset_works_for_two_parties_on_a_gpu() {
+    let params = TfheParams::message_2_carry_2_multiparty().unwrap();
+    let mut setup = Setup::with_keys(params, 2, |keys| {
+        // Fails unless the GPU reproduces a rotation done by the CPU.
+        let device = phantom_gpu::accelerate(keys.blind_rotation_mut()).unwrap();
+        println!("testing on {device}");
+    });
+    let inputs: Vec<_> = (0..16)
+        .map(|i| (i / 4, i % 4, setup.encrypt(i / 4), setup.encrypt(i % 4)))
+        .collect();
+    let start = std::time::Instant::now();
+    let products: Vec<_> = std::thread::scope(|scope| {
+        let evaluator = &setup.evaluator;
+        let threads: Vec<_> = inputs
+            .iter()
+            .map(|(_, _, cx, cy)| scope.spawn(move || evaluator.mul(cx, cy).unwrap()))
+            .collect();
+        threads.into_iter().map(|t| t.join().unwrap()).collect()
+    });
+    println!("16 bootstraps {:.1?}", start.elapsed());
+    for ((x, y, _, _), product) in inputs.iter().zip(&products) {
+        assert_eq!(setup.decrypt(product), x * y % 4);
     }
 }
