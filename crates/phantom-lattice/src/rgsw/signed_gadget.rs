@@ -33,6 +33,17 @@ impl SignedGadget {
         })
     }
 
+    /// Returns the base and number of digits.
+    pub const fn params(&self) -> GadgetDecompositionParams {
+        self.params
+    }
+
+    /// Returns `floor(2^(64 + base_log*levels) / q)`, the factor by which
+    /// coefficients are scaled before rounding.
+    pub const fn scale(&self) -> u64 {
+        self.scale
+    }
+
     /// Returns the number of digits.
     pub const fn levels(&self) -> usize {
         self.params.levels()

@@ -11,10 +11,15 @@ description = "Rust-native fully homomorphic encryption library (alpha scaffold)
 default = ["std"]
 std = ["phantom-utils/std", "phantom-ring/std", "phantom-lattice/std"]
 serde = ["phantom-utils/serde"]
+# TFHE integer operations on several threads.
+parallel = ["phantom-circuits/parallel"]
+# TFHE bootstrapping on a GPU. Needs a Vulkan driver at run time only.
+gpu = ["dep:phantom-gpu"]
 
 [dependencies]
 phantom-bootstrapping = { path = "../phantom-bootstrapping" }
 phantom-circuits = { path = "../phantom-circuits" }
+phantom-gpu = { path = "../phantom-gpu", optional = true }
 phantom-lattice = { path = "../phantom-lattice" }
 phantom-multiparty = { path = "../phantom-multiparty" }
 phantom-ring = { path = "../phantom-ring" }

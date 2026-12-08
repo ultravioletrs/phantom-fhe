@@ -15,10 +15,15 @@ rather than semver bumps.
 - **Collective TFHE** (`phantom_multiparty::mptfhe`): n-of-n key generation, non-interactive evaluation and collective decryption for up to 4 parties at the 128-bit collective preset.
 - **Encrypted tables for TFHE**: `Evaluator::{build_table, lookup, write, one_hot, choose_table, refresh}` read and write encrypted cells at an encrypted index, and apply a secret function, for one bootstrap each. They rest on `phantom_lattice::lwe::LwePackingKey`, which packs LWE ciphertexts into one RLWE ciphertext, with a collective version in `mptfhe::PackingKeyGen`.
 - Canonical encodings for TFHE parameters, ciphertexts and evaluation keys, so evaluation can run in a process that never had the secret key.
+- **Encrypted integers** (`phantom_circuits::tfhe`): `FheUint8` to `FheUint64` with `+`, `-`, `*`, sums, comparisons and selection. The `parallel` feature runs each operation on several threads.
+- **GPU bootstrapping** (`phantom-gpu`, or the facade's `gpu` feature): runs TFHE blind rotations on a Vulkan GPU, with the same bits as the CPU and the CPU as fallback. See [the technical manual](docs/technical-manual.md#tfhe-on-a-gpu).
+- `NttTable` accepts products of distinct NTT-friendly primes as one modulus, and `NttTable::factors` returns the primes.
 - `ShareAggregator::into_complete_shares`, which requires a share from every participant regardless of the session threshold.
 
 ### Changed
 
+- `CircuitsError` gained the variant `Schemes`. Exhaustive matches need a new arm.
+- The TFHE presets use a product of two primes as ciphertext modulus, which GPUs handle faster. Sizes, noise and CPU speed stay the same. Keys and ciphertexts made with the earlier presets are incompatible with the new ones, but still work with their own encoded parameters.
 - `ProtocolKind` and `ShareKind` gained `KeySwitchKeyGen` (tag 7), `BlindRotationKeyGen` (tag 8) and `PackingKeyGen` (tag 9). Exhaustive matches need new arms, and `Custom(7)` to `Custom(9)` now decode to these variants.
 
 ### Fixed

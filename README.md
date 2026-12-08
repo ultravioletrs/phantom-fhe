@@ -103,6 +103,7 @@ More workflows (BGV, CKKS, bootstrapping, multiparty) are runnable from [`crates
 | [`phantom-circuits`](crates/phantom-circuits) | Shared circuit planning plus scheme-specific circuit implementations |
 | [`phantom-bootstrapping`](crates/phantom-bootstrapping) | CKKS bootstrapping pipeline plus reserved BGV/BFV module locations |
 | [`phantom-multiparty`](crates/phantom-multiparty) | Threshold protocol implementations (mpBGV, mpBFV, mpCKKS) |
+| [`phantom-gpu`](crates/phantom-gpu) | Optional TFHE bootstrapping on a Vulkan GPU; `gpu` in the facade, with the feature of that name |
 | [`phantom-examples`](crates/phantom-examples) | Runnable example workflows and binaries (workspace-only) |
 | [`phantom-benches`](crates/phantom-benches) | Criterion benchmarks for current hot paths (workspace-only) |
 

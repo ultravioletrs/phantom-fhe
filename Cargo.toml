@@ -6,6 +6,7 @@ members = [
     "crates/phantom-circuits",
     "crates/phantom-examples",
     "crates/phantom-fhe",
+    "crates/phantom-gpu",
     "crates/phantom-lattice",
     "crates/phantom-multiparty",
     "crates/phantom-ring",
@@ -20,10 +21,12 @@ repository = "https://github.com/ultravioletrs/phantom-fhe"
 rust-version = "1.85"
 
 [workspace.dependencies]
+ash = { version = "0.38", default-features = false, features = ["loaded", "std"] }
 criterion = { version = "0.7", default-features = false, features = ["cargo_bench_support"] }
 curve25519-dalek = { version = "4.1", default-features = false, features = ["alloc", "rand_core"] }
 proptest = "1"
 rand_chacha = "0.3"
 rand_core = "0.6"
+rayon = "1.10"
 sha2 = { version = "0.11", default-features = false }
 thiserror = "1"

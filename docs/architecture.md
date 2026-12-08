@@ -28,7 +28,7 @@ phantom-lattice (RLWE + RGSW primitives; scheme-agnostic)
 phantom-schemes (BGV, BFV, CKKS, TFHE)
      |
      v
-phantom-circuits (linear transforms, polynomial evaluation, CKKS-specific circuits)
+phantom-circuits (linear transforms, polynomial evaluation, CKKS-specific circuits, TFHE integers)
      |
      v
 phantom-bootstrapping (CKKS bootstrapping; reserved BGV/BFV modules)
@@ -96,7 +96,8 @@ graph TD
 | `phantom-circuits` | `phantom-lattice`, `phantom-schemes`, `phantom-utils` (dev: `phantom-ring`) |
 | `phantom-bootstrapping` | `phantom-circuits`, `phantom-schemes`, `phantom-utils` (dev: `phantom-ring`) |
 | `phantom-multiparty` | `phantom-bootstrapping`, `phantom-lattice`, `phantom-ring`, `phantom-schemes` |
-| `phantom-fhe` | all of the above |
+| `phantom-gpu` | `phantom-lattice`, `phantom-ring` (dev: `phantom-circuits`, `phantom-schemes`) |
+| `phantom-fhe` | all of the above, `phantom-gpu` only with the `gpu` feature |
 
 ## Crate responsibilities
 
@@ -152,6 +153,10 @@ A separate crate because bootstrapping is large, optional, and scheme-specialize
 ### `phantom-multiparty`
 
 Distributed/collective protocols (additive n-of-n, not genuine `t`-of-`n` threshold, for the six real per-scheme protocols below - see [`concepts.md#multiparty--threshold-protocols`](concepts.md#multiparty--threshold-protocols)). `common` is protocol-independent: `ParticipantId`/`ParticipantSet`, `SessionId`/`ProtocolKind`/`SessionState` (with a threshold and a round counter), `Share`/`ShareKind`/`ShareAggregator`, and `Transcript`/`TranscriptMessage` with deterministic encoding and a 256-bit transcript hash. `mpbgv`, `mpbfv`, and `mpckks` each implement the same six real protocols over their scheme: `CollectiveKeyGen` (ckg), `RelinearizationKeyGen` (rkg), `GaloisKeyGen` (gkg), `PartialDecryptor`, `ReEncryptor`, and `InteractiveBootstrap` - a real, single-round collective bootstrap (the paper's own ColBootstrap protocol) entirely self-contained within `phantom-multiparty` for all three schemes; none of the three route through `phantom_bootstrapping::ckks::Bootstrapper` or any other centralized bootstrapping pipeline.
+
+### `phantom-gpu`
+
+Runs TFHE blind rotations on a Vulkan GPU, as an implementation of `phantom_lattice::rgsw::RotationAccelerator`. Optional, and separate because it needs `unsafe` code and a driver. See [`technical-manual.md#tfhe-on-a-gpu`](technical-manual.md#tfhe-on-a-gpu).
 
 ### `phantom-fhe`
 

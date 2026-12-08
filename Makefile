@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help build test fmt fmt-check clippy doc bench examples check ci clean
+.PHONY: help build test fmt fmt-check clippy doc bench examples shaders check ci clean
 
 help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | \
@@ -31,6 +31,11 @@ examples: ## Run every phantom-examples binary
 	@for example in $$(ls crates/phantom-examples/examples | sed 's/\.rs$$//'); do \
 		echo "== $$example =="; \
 		cargo run -p phantom-examples --example $$example || exit 1; \
+	done
+
+shaders: ## Recompile the GPU shaders (needs glslc)
+	@for shader in crates/phantom-gpu/shaders/*.comp; do \
+		glslc --target-env=vulkan1.1 -O $$shader -o $${shader%.comp}.spv || exit 1; \
 	done
 
 check: fmt-check clippy test doc ## Run the same checks as CI (no bench)

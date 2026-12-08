@@ -5,5 +5,6 @@ pub mod bgv;
 pub mod ckks;
 pub mod common;
 pub mod error;
+pub mod tfhe;
 
 pub use error::{CircuitsError, Result};

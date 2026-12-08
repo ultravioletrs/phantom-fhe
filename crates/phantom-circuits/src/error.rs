@@ -24,6 +24,10 @@ pub enum CircuitsError {
     #[error("scheme operation failed: {0}")]
     SchemeOperation(&'static str),
 
+    /// A scheme operation failed, with its original error.
+    #[error(transparent)]
+    Schemes(#[from] phantom_schemes::SchemesError),
+
     /// Utility serialization or buffer failure.
     #[error(transparent)]
     Utils(#[from] phantom_utils::UtilsError),

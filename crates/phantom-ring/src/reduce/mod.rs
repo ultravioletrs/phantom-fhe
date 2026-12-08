@@ -56,7 +56,16 @@ pub fn pow_mod(mut base: u64, mut exp: u64, modulus: u64) -> u64 {
     acc
 }
 
-/// Computes modular inverse using Fermat's little theorem for prime moduli.
+/// Computes the modular inverse with the extended Euclidean algorithm. The
+/// modulus need not be prime. Values without an inverse give an unspecified
+/// result, which is zero for zero.
 pub fn inv_mod(value: u64, modulus: u64) -> u64 {
-    pow_mod(value, modulus - 2, modulus)
+    let (mut r0, mut r1) = (modulus, value % modulus);
+    let (mut t0, mut t1) = (0i128, 1i128);
+    while r1 != 0 {
+        let quotient = r0 / r1;
+        (r0, r1) = (r1, r0 % r1);
+        (t0, t1) = (t1, t0 - i128::from(quotient) * t1);
+    }
+    t0.rem_euclid(i128::from(modulus)) as u64
 }

@@ -19,9 +19,12 @@
 //! - [`circuits`] - shared and scheme-specific circuit planning (`phantom-circuits`)
 //! - [`bootstrapping`] - scheme bootstrapping scaffolds (`phantom-bootstrapping`)
 //! - [`multiparty`] - threshold protocol scaffolds (`phantom-multiparty`)
+//! - `gpu` - TFHE bootstrapping on a GPU (`phantom-gpu`), with the `gpu` feature
 
 pub use phantom_bootstrapping as bootstrapping;
 pub use phantom_circuits as circuits;
+#[cfg(feature = "gpu")]
+pub use phantom_gpu as gpu;
 pub use phantom_lattice as lattice;
 pub use phantom_multiparty as multiparty;
 pub use phantom_ring as ring;

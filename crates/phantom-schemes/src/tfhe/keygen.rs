@@ -48,6 +48,11 @@ impl EvaluationKeys {
         }
     }
 
+    /// Returns the blind-rotation key, for attaching an accelerator.
+    pub fn blind_rotation_mut(&mut self) -> &mut BlindRotationKey {
+        &mut self.blind_rotation
+    }
+
     /// Returns the number of parties whose secrets these keys combine.
     pub fn parties(&self) -> usize {
         self.blind_rotation.contributions()

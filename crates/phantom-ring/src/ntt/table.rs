@@ -1,12 +1,13 @@
 //! NTT table generation.
 
-use crate::reduce::{inv_mod, mul_mod, pow_mod, BarrettReducer};
+use crate::reduce::{inv_mod, mul_mod, pow_mod, sub_mod, BarrettReducer};
 use crate::{Modulus, Result, RingError};
 
 /// Roots needed for the initial CPU negacyclic NTT.
 #[derive(Clone, Debug)]
 pub struct NttTable {
     modulus: Modulus,
+    factors: Vec<u64>,
     degree: usize,
     psi: u64,
     omega: u64,
@@ -31,6 +32,11 @@ pub struct NttTable {
 
 impl NttTable {
     /// Builds a table for one modulus and degree.
+    ///
+    /// The modulus may be prime or a product of distinct primes that each
+    /// support the NTT. By the Chinese remainder theorem, the transform modulo
+    /// such a product is the transforms modulo its factors, so hardware with
+    /// narrow multipliers can work on the factors instead.
     pub fn new(degree: usize, modulus: Modulus) -> Result<Self> {
         if !modulus.supports_ntt(degree) {
             return Err(RingError::InvalidNttModulus {
@@ -40,7 +46,8 @@ impl NttTable {
         }
 
         let q = modulus.value();
-        let psi = primitive_root_of_order(2 * degree, q)?;
+        let factors = prime_factors(2 * degree as u64, q)?;
+        let psi = primitive_root(2 * degree as u64, &factors)?;
         let omega = mul_mod(psi, psi, q);
         let inv_psi = inv_mod(psi, q);
         let inv_omega = inv_mod(omega, q);
@@ -54,6 +61,7 @@ impl NttTable {
 
         Ok(Self {
             modulus,
+            factors,
             degree,
             psi,
             omega,
@@ -74,6 +82,12 @@ impl NttTable {
     /// Returns the modulus.
     pub const fn modulus(&self) -> Modulus {
         self.modulus
+    }
+
+    /// Returns the modulus's prime factors in increasing order: just itself
+    /// if it is prime.
+    pub fn factors(&self) -> &[u64] {
+        &self.factors
     }
 
     /// Returns the 2N-th root.
@@ -130,31 +144,60 @@ fn power_table(root: u64, count: usize, modulus: u64) -> Vec<u64> {
     powers
 }
 
-fn primitive_root_of_order(order: usize, modulus: u64) -> Result<u64> {
-    let order_u64 = order as u64;
-    const SEARCH_LIMIT: u64 = 10_000;
-    for candidate in 2..modulus.min(SEARCH_LIMIT) {
-        if pow_mod(candidate, order_u64, modulus) != 1 {
-            continue;
-        }
-        if pow_mod(candidate, order_u64 / 2, modulus) == 1 {
-            continue;
-        }
-        return Ok(candidate);
+/// Splits a product of distinct primes congruent to 1 modulo `order`. Other
+/// composite moduli have no suitable root and are rejected.
+fn prime_factors(order: u64, modulus: u64) -> Result<Vec<u64>> {
+    /// Enough for factors up to `2^31` at the degrees used in practice.
+    const MAX_TRIALS: u64 = 1 << 20;
+    let mut factors = Vec::new();
+    let mut rest = modulus;
+    let mut candidate = 1;
+    // A Fermat test keeps the common prime case fast. Finding a root below
+    // confirms what it lets through.
+    while pow_mod(2, rest - 1, rest) != 1 {
+        candidate = (candidate + order..)
+            .step_by(order as usize)
+            .take(MAX_TRIALS as usize)
+            .take_while(|&c| c <= rest / c)
+            .find(|&c| rest % c == 0)
+            .ok_or(RingError::MissingRoot(modulus))?;
+        factors.push(candidate);
+        rest /= candidate;
     }
+    if factors.last().is_some_and(|&last| last >= rest) {
+        return Err(RingError::MissingRoot(modulus));
+    }
+    factors.push(rest);
+    Ok(factors)
+}
 
-    let cofactor = (modulus - 1) / order_u64;
-    for candidate in 2..modulus.min(SEARCH_LIMIT) {
-        let h = pow_mod(candidate, cofactor, modulus);
-        if pow_mod(h, order_u64, modulus) != 1 {
-            continue;
-        }
-        if pow_mod(h, order_u64 / 2, modulus) == 1 {
-            continue;
-        }
-        return Ok(h);
+/// Returns a `psi` with `psi^(order/2) = -1` modulo every factor, and so
+/// modulo their product.
+fn primitive_root(order: u64, factors: &[u64]) -> Result<u64> {
+    let (mut root, mut product) = (0, 1u64);
+    for &q in factors {
+        let target = primitive_root_modulo_prime(order, q)?;
+        // Garner's formula: keep `root` modulo `product`, reach `target` modulo q.
+        let difference = sub_mod(target, root % q, q);
+        root += product * mul_mod(difference, inv_mod(product, q), q);
+        product *= q;
     }
-    Err(RingError::MissingRoot(modulus))
+    Ok(root)
+}
+
+fn primitive_root_modulo_prime(order: u64, modulus: u64) -> Result<u64> {
+    const SEARCH_LIMIT: u64 = 10_000;
+    let is_root = |root| pow_mod(root, order / 2, modulus) == modulus - 1;
+    let candidates = || 2..modulus.min(SEARCH_LIMIT);
+    let cofactor = (modulus - 1) / order;
+    candidates()
+        .find(|&candidate| is_root(candidate))
+        .or_else(|| {
+            candidates()
+                .map(|candidate| pow_mod(candidate, cofactor, modulus))
+                .find(|&root| is_root(root))
+        })
+        .ok_or(RingError::MissingRoot(modulus))
 }
 
 #[cfg(test)]
@@ -196,6 +239,38 @@ mod tests {
                     "inv_psi_powers mismatch at j={j}, degree={degree}, modulus={modulus}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn products_of_ntt_primes_are_split_and_transform_like_their_factors() {
+        let n = 16;
+        let (p, q, r) = (97u64, 193, 257);
+        for factors in [vec![p], vec![p, r], vec![p, q, r]] {
+            let modulus = Modulus::new(factors.iter().product()).unwrap();
+            let table = NttTable::new(n, modulus).unwrap();
+            assert_eq!(table.factors(), factors);
+            for &factor in &factors {
+                assert_eq!(pow_mod(table.psi(), n as u64, factor), factor - 1);
+            }
+            let ring = crate::Ring::new_ntt(crate::Degree::new(n).unwrap(), vec![modulus]).unwrap();
+            let poly = |seed: u64| {
+                let coeffs = (1..=n as u64).map(|i| i * i * seed % modulus.value());
+                crate::Poly::from_coeffs(vec![coeffs.collect()]).unwrap()
+            };
+            let (a, b) = (poly(12_345), poly(6_789));
+            assert_eq!(
+                ring.mul(&a, &b).unwrap(),
+                ring.schoolbook_mul(&a, &b).unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn composite_moduli_without_a_root_are_rejected() {
+        // 33 = 3 * 11, 97^2, and 65 * 33 are 1 modulo 32 but have no 32nd root.
+        for modulus in [33, 97 * 97, 65 * 33] {
+            assert!(NttTable::new(16, Modulus::new(modulus).unwrap()).is_err());
         }
     }
 }

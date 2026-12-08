@@ -85,11 +85,25 @@ below:
   `zeroize` is worth revisiting during Workstream 4 (production RLWE/RGSW)
   if manual `Drop` impls become inconsistent or hard to audit, but it is
   not required to add the dependency preemptively.
-- `rayon` - not used. Parallelism is out of scope until the CPU backend
-  (Workstream 3/9) has a single-threaded performance baseline to compare
-  against. Add it only alongside benchmark evidence that it helps a real
-  hot path, and keep it feature-gated (`parallel`) rather than default-on,
-  since it pulls in a thread pool that not every embedder wants.
+- `rayon` `1.10` - optional, behind the `parallel` feature of
+  `phantom-circuits` and the facade, and off by default, since it pulls in a
+  thread pool that not every embedder wants. Used only by `tfhe`, to run the
+  independent bootstraps of one integer operation together; see
+  `docs/technical-manual.md#tfhe-integers` for the measured effect. Extend it
+  to other hot paths only with benchmark evidence.
+
+## `phantom-gpu`
+
+Optional, and not a core crate: nothing depends on it unless the `gpu` feature
+of the `phantom-fhe` facade is on. It is the only library crate with `unsafe`
+code, all of it in `src/vulkan.rs`, and it handles only evaluation keys and
+ciphertexts.
+
+- `ash` `0.38` (`default-features = false`, `features = ["loaded", "std"]`) -
+  Vulkan bindings, MIT/Apache-2.0. `loaded` opens the system's Vulkan library
+  at run time, so building needs no SDK and machines without a driver fall
+  back to the CPU. It brings in `libloading`. Compiled shaders are checked in,
+  so `glslc` is needed only to change them (`make shaders`).
 
 ## Dev/test-only dependencies
 

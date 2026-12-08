@@ -328,9 +328,12 @@ Future backends:
 
 ```text
 SimdNttBackend
-GpuNttBackend
 FpgaNttBackend
 ```
+
+GPUs do not fit this interface, because copying each polynomial there and back
+would cost more than its transform. `phantom-gpu` runs whole TFHE blind
+rotations instead, through `phantom_lattice::rgsw::RotationAccelerator`.
 
 ## 6.7 Acceptance Tests
 
@@ -1360,7 +1363,7 @@ parallel = ["rayon"]
 serde = ["dep:serde"]
 zeroize = ["dep:zeroize"]
 experimental = []
-gpu = []
+gpu = ["dep:phantom-gpu"]
 fpga = []
 ```
 
@@ -1368,7 +1371,8 @@ Rules:
 
 - default features must compile and run stable APIs
 - experimental features must be clearly marked
-- GPU/FPGA are placeholders until implemented
+- `gpu` covers TFHE bootstrapping only
+- FPGA is a placeholder until implemented
 
 ---
 

@@ -1,0 +1,251 @@
+#version 460
+#extension GL_ARB_gpu_shader_int64 : require
+#extension GL_EXT_control_flow_attributes : require
+
+// Like blind_rotation_64.comp, for a modulus that is the product of two primes
+// p[0] < p[1] below 2^30. Accumulators stay modulo the product, so results have
+// the same bits. The transforms run modulo each prime in 32-bit arithmetic.
+// Regenerate the .spv after any change with `make shaders`.
+//
+// Every value here is public or a ciphertext, so timing need not be constant.
+
+layout(local_size_x = 256) in;
+const uint LOCAL = 256;
+
+layout(constant_id = 0) const uint LOG_N = 11; // 11 or 12
+layout(constant_id = 1) const uint LEVELS = 1;
+layout(constant_id = 2) const uint BASE_LOG = 25;
+layout(constant_id = 3) const uint POLYS = 2; // polynomials in shared memory, 1 or 2
+layout(constant_id = 4) const uint DIMENSION = 864;
+layout(constant_id = 5) const uint CONTRIBUTIONS = 1;
+layout(constant_id = 6) const uint Q_LOW = 0;
+layout(constant_id = 7) const uint Q_HIGH = 0;
+layout(constant_id = 8) const uint SCALE_LOW = 0; // gadget scale
+layout(constant_id = 9) const uint SCALE_HIGH = 0;
+layout(constant_id = 10) const uint P0 = 0;
+layout(constant_id = 11) const uint P1 = 0;
+layout(constant_id = 12) const uint NEG_INVERSE_0 = 0; // -p^-1 mod 2^32
+layout(constant_id = 13) const uint NEG_INVERSE_1 = 0;
+layout(constant_id = 14) const uint N_INVERSE_0 = 0; // N^-1 and its Shoup quotient
+layout(constant_id = 15) const uint N_QUOTIENT_0 = 0;
+layout(constant_id = 16) const uint N_INVERSE_1 = 0;
+layout(constant_id = 17) const uint N_QUOTIENT_1 = 0;
+layout(constant_id = 18) const uint CRT_INVERSE = 0; // P0^-1 mod P1 and its quotient
+layout(constant_id = 19) const uint CRT_QUOTIENT = 0;
+
+// [ciphertext][component][coefficient], modulo P0 * P1
+layout(std430, binding = 0) buffer Accumulators { uint64_t accumulators[]; };
+// [contribution][LWE coefficient][row][component][prime][point], Montgomery form
+layout(std430, binding = 1) readonly buffer Key { uint key[]; };
+// [ciphertext][LWE coefficient]
+layout(std430, binding = 2) readonly buffer Exponents { uint exponents[]; };
+// [prime]: root and Shoup quotient, in bit-reversed order
+layout(std430, binding = 3) readonly buffer Roots { uvec2 roots[]; };
+layout(std430, binding = 4) readonly buffer InverseRoots { uvec2 inverse_roots[]; };
+// [prime]: powers of the 2N-th root of unity, Montgomery form
+layout(std430, binding = 5) readonly buffer Powers { uint powers[]; };
+// [ciphertext][component][prime][point], used unless one pass covers all digits
+layout(std430, binding = 6) buffer Sums { uint sums[]; };
+
+layout(push_constant) uniform Range { uint start; uint count; };
+
+const uint N = 1u << LOG_N;
+const uint DIGITS = 2 * LEVELS;
+const bool ONE_PASS = POLYS == DIGITS;
+// With primes this small, 25p < 2^32, so a forward transform needs no
+// reductions and an inverse one only after every third layer.
+const bool SMALL = P1 < (1u << 27);
+
+// [polynomial][prime][value]
+shared uint work[2 * POLYS * N];
+
+#define Q packUint2x32(uvec2(Q_LOW, Q_HIGH))
+#define SCALE packUint2x32(uvec2(SCALE_LOW, SCALE_HIGH))
+
+uint prime(uint r) { return r == 0 ? P0 : P1; }
+
+uint multiply_high(uint a, uint b) {
+    uint high, low;
+    umulExtended(a, b, high, low);
+    return high;
+}
+
+// Reduces v < 2 * bound below bound: if v < bound, the difference wraps.
+uint reduce(uint v, uint bound) { return min(v, v - bound); }
+
+// Returns x * w.x below 2p, for any x.
+uint multiply_shoup(uint x, uvec2 w, uint p) { return x * w.x - multiply_high(x, w.y) * p; }
+
+// Returns (high, low) / 2^32, below p + high + 1.
+uint montgomery(uint high, uint low, uint r) {
+    uint negative_inverse = r == 0 ? NEG_INVERSE_0 : NEG_INVERSE_1;
+    return high + multiply_high(low * negative_inverse, prime(r)) + uint(low != 0);
+}
+
+// Signed gadget digit of a coefficient, in two's complement.
+int digit(uint64_t value, uint level) {
+    uvec2 x = unpackUint2x32(value), y = uvec2(SCALE_LOW, SCALE_HIGH);
+    uint64_t ll = uint64_t(x.x) * y.x, lh = uint64_t(x.x) * y.y;
+    uint64_t hl = uint64_t(x.y) * y.x, hh = uint64_t(x.y) * y.y;
+    uint64_t middle = (ll >> 32) + (lh & 0xffffffffUL) + (hl & 0xffffffffUL);
+    uint64_t state = hh + (lh >> 32) + (hl >> 32) + (middle >> 32) + ((middle >> 31) & 1UL);
+    uint part, carry;
+    const uint base = 1u << BASE_LOG;
+    for (uint i = LEVELS;; i--) {
+        part = uint(state) & (base - 1);
+        carry = part >> (BASE_LOG - 1);
+        if (i == level + 1) break;
+        state = (state >> BASE_LOG) + carry;
+    }
+    return int(part) - int(carry << BASE_LOG);
+}
+
+// Radix-2^LOG_R butterflies, the first of which spans N / blocks values.
+#define BUTTERFLY(NAME, LOG_R, INVERSE)                                              \
+void NAME(uint index, uint blocks) {                                                 \
+    const uint R = 1u << LOG_R;                                                      \
+    uint stride = N / (blocks * R), g = index % (N / R), array = index / (N / R);    \
+    uint block = g / stride, r = array & 1u, p = prime(r);                           \
+    uint base = array * N + block * (N / blocks) + g % stride;                       \
+    uint v[R];                                                                       \
+    [[unroll]] for (uint j = 0; j < R; j++) v[j] = work[base + j * stride];          \
+    [[unroll]] for (uint z = 0; z < LOG_R; z++) {                                    \
+        uint stage = INVERSE ? LOG_R - 1 - z : z;                                    \
+        uint h = 1u << (LOG_R - 1 - stage);                                          \
+        [[unroll]] for (uint j = 0; j < R; j++) if ((j & h) == 0) {                  \
+            uint root = r * N + (blocks + block) * (1u << stage) + (j >> (LOG_R - stage)); \
+            uint x = v[j], y = v[j + h];                                             \
+            if (INVERSE) {                                                           \
+                uint bound = SMALL ? (2 * p) << z : 2 * p;                           \
+                v[j] = SMALL ? x + y : reduce(x + y, 2 * p);                         \
+                v[j + h] = multiply_shoup(x + bound - y, inverse_roots[root], p);    \
+            } else {                                                                 \
+                if (!SMALL) x = reduce(x, 2 * p);                                    \
+                y = multiply_shoup(y, roots[root], p);                               \
+                v[j] = x + y;                                                        \
+                v[j + h] = x + 2 * p - y;                                            \
+            }                                                                        \
+        }                                                                            \
+    }                                                                                \
+    [[unroll]] for (uint j = 0; j < R; j++) {                                        \
+        if (INVERSE && SMALL) {                                                      \
+            if (LOG_R == 3) v[j] = reduce(v[j], 8 * p);                              \
+            v[j] = reduce(reduce(v[j], 4 * p), 2 * p);                               \
+        }                                                                            \
+        work[base + j * stride] = v[j];                                              \
+    }                                                                                \
+}
+BUTTERFLY(forward8, 3, false)
+BUTTERFLY(forward4, 2, false)
+BUTTERFLY(inverse8, 3, true)
+BUTTERFLY(inverse4, 2, true)
+
+// Runs the next statement with i taking this invocation's share of 0..COUNT.
+#define EACH(i, COUNT) \
+    [[dont_unroll]] for (uint i = gl_LocalInvocationID.x; i < (COUNT); i += LOCAL)
+
+// Outputs are below 25p if SMALL, else below 4p.
+void forward() {
+    [[dont_unroll]] for (uint blocks = 1; blocks < 512; blocks *= 8) {
+        EACH(i, 2 * POLYS * N / 8) forward8(i, blocks);
+        barrier();
+    }
+    if (LOG_N == 12) { EACH(i, 2 * POLYS * N / 8) forward8(i, 512); }
+    else { EACH(i, 2 * POLYS * N / 4) forward4(i, 512); }
+    barrier();
+}
+
+// Takes and returns values below 2p, and leaves out the division by N.
+void inverse() {
+    if (LOG_N == 12) { EACH(i, 2 * POLYS * N / 8) inverse8(i, 512); }
+    else { EACH(i, 2 * POLYS * N / 4) inverse4(i, 512); }
+    barrier();
+    [[dont_unroll]] for (uint blocks = 64; blocks >= 1; blocks /= 8) {
+        EACH(i, 2 * POLYS * N / 8) inverse8(i, blocks);
+        barrier();
+    }
+}
+
+// Multiplies the transform's value at point k by X^exponent - 1.
+uint rotate(uint value, uint r, uint k, uint exponent) {
+    uint odd = 2 * (bitfieldReverse(k) >> (32 - LOG_N)) + 1;
+    uint high, low;
+    umulExtended(value, powers[r * 2 * N + ((exponent * odd) & (2 * N - 1))], high, low);
+    return reduce(montgomery(high, low, r) + 2 * prime(r) - value, 2 * prime(r));
+}
+
+// Multiplies the accumulator by X^exponent if the RGSW ciphertext at `rgsw`
+// encrypts one. Each invocation writes buffer elements only it reads.
+void rotate_if_set(uint rgsw, uint exponent) {
+    uint ciphertext = gl_WorkGroupID.x * 2 * N;
+    [[dont_unroll]] for (uint first = 0; first < DIGITS; first += POLYS) {
+        EACH(i, POLYS * N) {
+            uint index = first + i / N, k = i % N;
+            uint64_t value = accumulators[ciphertext + index / LEVELS * N + k];
+            int d = digit(value, index % LEVELS);
+            uint at = i / N * 2 * N + k;
+            work[at] = uint(d) + (d < 0 ? P0 : 0);
+            work[at + N] = uint(d) + (d < 0 ? P1 : 0);
+        }
+        barrier();
+        forward();
+        // i covers [prime][point].
+        EACH(i, 2 * N) {
+            uint r = i / N, k = i % N, products[2];
+            [[unroll]] for (uint c = 0; c < 2; c++) {
+                uint high = 0, low = 0;
+                [[unroll]] for (uint p = 0; p < 2; p++) if (p < POLYS) {
+                    uint h, l, carry;
+                    uint row = 2 * (first + p) + c;
+                    umulExtended(work[p * 2 * N + i], key[rgsw + row * 2 * N + i], h, l);
+                    low = uaddCarry(low, l, carry);
+                    high += h + carry;
+                }
+                // The sum is below 50p^2 if SMALL, else below 8p^2. Either way
+                // the quotient is below 3p.
+                products[c] = reduce(montgomery(high, low, r), 2 * prime(r));
+            }
+            [[unroll]] for (uint c = 0; c < 2; c++) {
+                uint at = c * 2 * N + i, sum = 2 * ciphertext + at;
+                if (ONE_PASS) work[at % (2 * POLYS * N)] = rotate(products[c], r, k, exponent);
+                else if (first == 0) sums[sum] = products[c];
+                else sums[sum] = reduce(sums[sum] + products[c], 2 * prime(r));
+            }
+        }
+        barrier();
+    }
+    [[dont_unroll]] for (uint c = 0; c < 2; c += POLYS) {
+        if (!ONE_PASS) {
+            EACH(i, 2 * POLYS * N) {
+                uint sum = sums[2 * (ciphertext + c * N) + i];
+                work[i] = rotate(sum, i / N & 1u, i % N, exponent);
+            }
+            barrier();
+        }
+        inverse();
+        EACH(i, POLYS * N) {
+            uint at = i / N * 2 * N + i % N;
+            uint x0 = reduce(multiply_shoup(work[at], uvec2(N_INVERSE_0, N_QUOTIENT_0), P0), P0);
+            uint x1 = reduce(multiply_shoup(work[at + N], uvec2(N_INVERSE_1, N_QUOTIENT_1), P1), P1);
+            // Garner's formula, using x0 < P0 < P1.
+            uvec2 crt = uvec2(CRT_INVERSE, CRT_QUOTIENT);
+            uint t = reduce(multiply_shoup(x1 + P1 - x0, crt, P1), P1);
+            uint high, low;
+            umulExtended(P0, t, high, low);
+            uint64_t sum = accumulators[ciphertext + c * N + i] + x0;
+            sum += packUint2x32(uvec2(low, high));
+            accumulators[ciphertext + c * N + i] = sum >= Q ? sum - Q : sum;
+        }
+        barrier();
+    }
+}
+
+void main() {
+    const uint RGSW = 4 * DIGITS * N;
+    for (uint i = start; i < start + count; i++) {
+        uint exponent = exponents[gl_WorkGroupID.x * DIMENSION + i];
+        [[dont_unroll]] for (uint c = 0; c < CONTRIBUTIONS; c++) {
+            rotate_if_set((c * DIMENSION + i) * RGSW, exponent);
+        }
+    }
+}

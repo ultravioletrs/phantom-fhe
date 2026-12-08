@@ -121,6 +121,8 @@ Still transparent (cleartext slots, float arithmetic) by default, and tracked as
 3. **Blind rotation** (`rgsw::blind_rotation`): multiply a test polynomial holding the lookup table by `X^(-phase)`, one external product per coefficient of `s`.
 4. **Extraction** of the constant coefficient, an encryption of the table entry under `z` again, with noise independent of the input's.
 
+`Q` is a product of two primes of 27 or 30 bits. The CPU treats it as a single modulus, since the NTT only needs a root of unity modulo each factor.
+
 External products use an approximate signed gadget (`rgsw::SignedGadget`) and `ntt::HarveyNtt`, not the exact unsigned `GadgetDecomposition` and `Ring::mul`.
 
 | Preset | `N` | `log Q` | LWE `n`, `log q` | Gadget | Estimated margin |
@@ -133,6 +135,39 @@ External products use an approximate signed gadget (`rgsw::SignedGadget`) and `n
 Unlike a lookup in a public table, these operations do not reset noise: the output keeps the entry's noise and adds a bootstrap's. `Ciphertext::noise_weight` tracks this, and `refresh` resets it.
 
 Evaluation keys, parameters and ciphertexts have canonical encodings (see the tag catalog). Secret keys have none.
+
+#### TFHE integers
+
+`phantom_circuits::tfhe` builds integers of up to 64 bits from encrypted base-4 digits. Additions add digits without bootstrapping, then find all carries with a parallel prefix circuit. Products and sums of many terms first reduce each column to at most two digits' worth, so they propagate carries only once.
+
+Time per operation on 32-bit integers at `message_2_carry_2`, on an Intel Core Ultra 9 185H laptop running on battery:
+
+| | Bootstraps | 1 thread | 22 threads | Integrated GPU |
+| --- | --- | --- | --- | --- |
+| `+`, `-` | 59 | 5.1 s | 0.86 s | 0.71 s |
+| `<`, `<=` | 31 | 2.7 s | 0.58 s | 0.56 s |
+| `==` | 19 | | | |
+| select | 16 | 1.4 s | 0.17 s | 0.13 s |
+| `*` | 464 | 40 s | 4.4 s | 2.7 s |
+
+Several threads need the `parallel` feature. The GPU gains little on a single operation, whose rounds are too small to fill it. It does better when many run at once, such as the same filter on many rows. To measure your own: `cargo run --release -p phantom-gpu --example integers`.
+
+#### TFHE on a GPU
+
+`phantom_gpu::accelerate(keys.blind_rotation_mut())` moves step 3 to a Vulkan GPU. The GPU must first reproduce a rotation done by the CPU, and the CPU takes over if it fails later. Only evaluation keys and ciphertexts reach it.
+
+There are two shaders. For a product of two primes below `2^30`, such as the presets' moduli, one transforms modulo each prime in 32-bit arithmetic. The other handles any modulus below `2^61` in 64-bit arithmetic. Both need degree 2048 or 4096.
+
+Bootstraps per second at `message_2_carry_2`, on an Intel Core Ultra 9 185H laptop running on battery:
+
+| | 22 threads | 16 | 32 | 64 | 128 |
+| --- | --- | --- | --- | --- | --- |
+| CPU | 90 to 99 | | | | |
+| Integrated Intel Arc GPU | | 177 to 249 | 347 to 356 | 382 to 398 | 448 to 477 |
+
+A GPU takes nearly as long for one rotation as for 16, so it needs many bootstraps at once, from more threads than there are cores. A single thread gets 19 per second. To measure your own: `cargo run --release -p phantom-gpu --example throughput`.
+
+No other GPU has been tested. At the collective preset, only keys with a shortened LWE dimension have been run on the GPU.
 
 ### Serialization
 

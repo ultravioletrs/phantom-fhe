@@ -80,6 +80,21 @@ impl BlindRotationParams {
         self.lwe.dimension() * self.rgsw_len()
     }
 
+    /// Returns the ring, which has exactly one modulus.
+    pub const fn ring(&self) -> &Ring {
+        &self.ring
+    }
+
+    /// Returns the parameters of the rotation's input.
+    pub const fn lwe(&self) -> LweParams {
+        self.lwe
+    }
+
+    /// Returns the gadget that decomposes the accumulator.
+    pub const fn gadget(&self) -> &SignedGadget {
+        &self.gadget
+    }
+
     fn rgsw_len(&self) -> usize {
         4 * self.gadget.levels() * self.ring.degree()
     }
@@ -222,11 +237,33 @@ pub enum RotationDirection {
     Scatter,
 }
 
+/// The part of a blind rotation that depends on the key: multiplying an
+/// encrypted accumulator by `X^(exponents[i] * s_i)` for every LWE key digit
+/// `s_i`. Contains only public values and ciphertexts.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RotationJob {
+    /// The two components of the accumulator, reduced.
+    pub accumulator: [Vec<u64>; 2],
+    /// One exponent in `0..2N` per LWE coefficient.
+    pub exponents: Vec<u32>,
+}
+
+/// Runs [`RotationJob`]s for one key on other hardware.
+///
+/// Many threads may call [`Self::run`] at once, so an implementation can
+/// collect their jobs into batches.
+pub trait RotationAccelerator: std::fmt::Debug + Send + Sync {
+    /// Returns the final accumulator, exactly as the CPU would compute it, or
+    /// `None` if the hardware failed and the CPU should do the work.
+    fn run(&self, job: &RotationJob) -> Option<[Vec<u64>; 2]>;
+}
+
 /// Public blind-rotation key for the sum of its contributions' LWE keys.
 #[derive(Clone, Debug)]
 pub struct BlindRotationKey {
     params: BlindRotationParams,
     contributions: Vec<BlindRotationContribution>,
+    accelerator: Option<Arc<dyn RotationAccelerator>>,
 }
 
 impl BlindRotationKey {
@@ -247,7 +284,19 @@ impl BlindRotationKey {
         Ok(Self {
             params,
             contributions,
+            accelerator: None,
         })
+    }
+
+    /// Returns the parameters.
+    pub const fn params(&self) -> &BlindRotationParams {
+        &self.params
+    }
+
+    /// Makes [`Self::rotate`] use `accelerator`, which must have been built
+    /// for this key, or the CPU if `None`.
+    pub fn set_accelerator(&mut self, accelerator: Option<Arc<dyn RotationAccelerator>>) {
+        self.accelerator = accelerator;
     }
 
     /// Returns the contributions for transport.
@@ -288,23 +337,45 @@ impl BlindRotationKey {
             RotationDirection::Scatter => phase,
         };
 
-        let mut accumulator =
-            [c0, c1].map(|poly| multiply_by_monomial(&poly.coeffs()[0], exponent(body), q));
-        let mut scratch = Scratch::new(n, params.gadget.levels());
-        for (i, &phase) in mask.iter().enumerate() {
-            if phase == 0 {
-                continue;
-            }
-            for contribution in &self.contributions {
-                let rgsw = &contribution.rows[i * params.rgsw_len()..][..params.rgsw_len()];
-                params.rotate_if_set(rgsw, exponent(phase), &mut accumulator, &mut scratch);
-            }
-        }
-        let [c0, c1] = accumulator;
+        let job = RotationJob {
+            accumulator: [c0, c1]
+                .map(|poly| multiply_by_monomial(&poly.coeffs()[0], exponent(body), q)),
+            exponents: mask.iter().map(|&phase| exponent(phase) as u32).collect(),
+        };
+        let accelerated = self.accelerator.as_ref().and_then(|a| a.run(&job));
+        let [c0, c1] = match accelerated {
+            Some(accumulator) => accumulator,
+            None => self.run_on_cpu(job)?,
+        };
         Ok(Ciphertext::new(vec![
             Poly::from_coeffs(vec![c0])?,
             Poly::from_coeffs(vec![c1])?,
         ]))
+    }
+
+    /// Runs a job on the calling thread, whether or not there is an
+    /// accelerator.
+    pub fn run_on_cpu(&self, job: RotationJob) -> Result<[Vec<u64>; 2]> {
+        let params = &self.params;
+        let n = params.ring.degree();
+        let RotationJob {
+            mut accumulator,
+            exponents,
+        } = job;
+        if exponents.len() != params.lwe.dimension() || accumulator.iter().any(|c| c.len() != n) {
+            return Err(LatticeError::DimensionMismatch);
+        }
+        let mut scratch = Scratch::new(n, params.gadget.levels());
+        for (i, &exponent) in exponents.iter().enumerate() {
+            if exponent == 0 {
+                continue;
+            }
+            for contribution in &self.contributions {
+                let rgsw = &contribution.rows[i * params.rgsw_len()..][..params.rgsw_len()];
+                params.rotate_if_set(rgsw, exponent as usize, &mut accumulator, &mut scratch);
+            }
+        }
+        Ok(accumulator)
     }
 
     /// Rounds a ciphertext to modulus `2N`.

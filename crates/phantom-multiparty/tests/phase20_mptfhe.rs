@@ -39,7 +39,7 @@ struct Setup {
 fn toy_params() -> TfheParams {
     TfheParams::builder()
         .degree(512)
-        .modulus(1_152_921_504_606_830_593)
+        .modulus(1_073_668_097 * 1_073_692_673)
         .lwe(16, 20)
         .key_switch_decomposition(2, 8)
         .blind_rotation_decomposition(10, 4)

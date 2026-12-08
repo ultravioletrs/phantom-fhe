@@ -6,11 +6,17 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 
+[features]
+# Runs the bootstraps of one TFHE integer operation in parallel.
+parallel = ["dep:rayon"]
+
 [dependencies]
 phantom-lattice = { path = "../phantom-lattice" }
 phantom-ring = { path = "../phantom-ring" }
 phantom-schemes = { path = "../phantom-schemes" }
 phantom-utils = { path = "../phantom-utils" }
+rand_core.workspace = true
+rayon = { workspace = true, optional = true }
 thiserror.workspace = true
 
 [dev-dependencies]

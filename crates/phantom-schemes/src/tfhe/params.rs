@@ -8,10 +8,11 @@ use phantom_ring::{Degree, Modulus, Ring};
 use crate::security::check_128_bit_security;
 use crate::{Result, SchemesError};
 
-/// Largest prime below `2^54` congruent to 1 modulo 8192.
-const MODULUS_54: u64 = 18_014_398_509_309_953;
-/// Largest prime below `2^60` congruent to 1 modulo 8192.
-const MODULUS_60: u64 = 1_152_921_504_606_830_593;
+// Products of the two largest primes of their size congruent to 1 modulo 8192.
+// The CPU treats each as one modulus, while a GPU can compute modulo the
+// factors with its 32-bit multipliers.
+const MODULUS_54: u64 = 134_111_233 * 134_176_769;
+const MODULUS_60: u64 = 1_073_668_097 * 1_073_692_673;
 
 /// Parameters for the TFHE scheme.
 #[derive(Clone, Debug)]
