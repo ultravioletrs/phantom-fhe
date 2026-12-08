@@ -254,7 +254,11 @@ impl Context {
         let application = vk::ApplicationInfo::default().api_version(vk::API_VERSION_1_3);
         let info = vk::InstanceCreateInfo::default().application_info(&application);
         // SAFETY: `info` is valid and outlives the call.
-        let instance = unsafe { entry.create_instance(&info, None) }?;
+        let instance = unsafe { entry.create_instance(&info, None) }.map_err(|e| match e {
+            // The loader is installed without any driver.
+            vk::Result::ERROR_INCOMPATIBLE_DRIVER => GpuError::NoVulkan(e.to_string()),
+            e => e.into(),
+        })?;
         let instance = InstanceGuard {
             instance,
             _entry: entry,

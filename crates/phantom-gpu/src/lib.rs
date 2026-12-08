@@ -44,7 +44,7 @@ pub type Result<T> = std::result::Result<T, GpuError>;
 /// Errors from setting up or using a GPU.
 #[derive(Debug, thiserror::Error)]
 pub enum GpuError {
-    /// The system has no Vulkan loader.
+    /// The system has no Vulkan loader or no driver.
     #[error("Vulkan is not available: {0}")]
     NoVulkan(String),
     /// No device has the features and limits this key needs.
