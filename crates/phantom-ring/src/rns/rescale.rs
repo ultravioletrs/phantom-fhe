@@ -278,8 +278,8 @@ pub fn rescale_and_round(
 /// needs and previously didn't have: reading only `basis`'s first modulus
 /// (as if it were the whole `Q`) is correct only when `Q` happens to be a
 /// single modulus, or when the scaled value is already smaller than any
-/// single modulus (true for BGV's `m + t*e`, false for BFV's `Delta*m +
-/// noise`, which is comparable in size to the *whole* `Q` by construction).
+/// single modulus (false for BFV's `Delta*m + noise`, which is comparable in
+/// size to the *whole* `Q` by construction).
 /// That gap was a real, previously-undiscovered decode bug for
 /// multi-modulus `Q`, found while building a production-scale
 /// (multi-`Q`-modulus) parameter preset that no existing test had ever
@@ -319,4 +319,23 @@ pub fn decode_scaled_value(poly: &Poly, basis: &RnsBasis, t: Modulus) -> Result<
         });
     }
     Ok(out)
+}
+
+/// Reduces each coefficient's signed value modulo `t`, where the value is the
+/// representative in `(-Q/2, Q/2]` and `Q` is the product of `basis`.
+///
+/// This decodes BGV's `m + t*e`. Noise may use the whole of `Q`, so reading a
+/// single modulus is not enough.
+pub fn decode_centered_value(poly: &Poly, basis: &RnsBasis, t: u64) -> Result<Vec<u64>> {
+    let (big_q, values) = reconstruct_true_values(poly, basis)?;
+    Ok(values
+        .iter()
+        .map(|value| {
+            if value.mul_u64(2).cmp(&big_q) == Ordering::Greater {
+                neg_mod(big_q.sub(value).divmod_u64(t).1, t)
+            } else {
+                value.divmod_u64(t).1
+            }
+        })
+        .collect())
 }

@@ -21,6 +21,10 @@ rather than semver bumps.
 
 - `ProtocolKind` and `ShareKind` gained `KeySwitchKeyGen` (tag 7), `BlindRotationKeyGen` (tag 8) and `PackingKeyGen` (tag 9). Exhaustive matches need new arms, and `Custom(7)` to `Custom(9)` now decode to these variants.
 
+### Fixed
+
+- BGV decoding read only the first ciphertext modulus, so results were wrong once noise exceeded it, whatever the size of `Q`. In particular, re-encryption with secure smudging noise could not be decrypted.
+
 ## 0.2.0 - Beta (2026-09-06)
 
 Closes the [Beta release checklist](docs/internal/release-checklist.md) in full: Criterion adoption, the serialization compatibility/versioning audit, and secret-non-serializability confirmation were already done from Alpha Hardening Workstreams 8/9; this release adds the last piece (security notes for every published parameter preset) alongside the production-shaped parameter preset from Alpha Hardening Workstream 2 item 2.

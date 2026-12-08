@@ -50,7 +50,8 @@
 
 use phantom_lattice::rlwe;
 use phantom_ring::ntt::{negacyclic_forward, negacyclic_inverse, NttTable};
-use phantom_ring::Modulus;
+use phantom_ring::rns::decode_centered_value;
+use phantom_ring::{Modulus, RnsBasis};
 
 use super::{BgvParams, Plaintext};
 use crate::{Result, SchemesError};
@@ -93,18 +94,7 @@ impl BatchEncoder {
 
     /// Decodes all slots as unsigned integers modulo the plaintext modulus.
     pub fn decode_u64(&self, plaintext: &Plaintext) -> Result<Vec<u64>> {
-        self.params.ring().check_poly(plaintext.inner().value())?;
-        let first_component = plaintext
-            .inner()
-            .value()
-            .component(0)
-            .ok_or(SchemesError::DimensionMismatch)?;
-        let q = self.params.ring().moduli()[0].value();
-        let t = self.params.plaintext_modulus();
-        Ok(first_component
-            .iter()
-            .map(|coeff| decode_signed_residue(*coeff, q, t))
-            .collect())
+        self.coefficients(plaintext)
     }
 
     /// Encodes `values` (up to [`Self::slot_count`] of them, zero-padded)
@@ -141,22 +131,11 @@ impl BatchEncoder {
     /// Decodes all slots from a CRT-batched plaintext - the exact inverse
     /// of [`Self::encode_batched`].
     pub fn decode_batched(&self, plaintext: &Plaintext) -> Result<Vec<u64>> {
-        self.params.ring().check_poly(plaintext.inner().value())?;
-        let ring = self.params.ring();
-        let n = ring.degree();
+        let n = self.params.ring().degree();
         let t = self.params.plaintext_modulus();
         let table = NttTable::new(n, Modulus::new(t)?)?;
 
-        let first_component = plaintext
-            .inner()
-            .value()
-            .component(0)
-            .ok_or(SchemesError::DimensionMismatch)?;
-        let q = ring.moduli()[0].value();
-        let mut sequential: Vec<u64> = first_component
-            .iter()
-            .map(|coeff| decode_signed_residue(*coeff, q, t))
-            .collect();
+        let mut sequential = self.coefficients(plaintext)?;
         negacyclic_forward(&mut sequential, &table)?;
 
         let exponents = slot_exponents(n);
@@ -164,6 +143,22 @@ impl BatchEncoder {
             .iter()
             .map(|&e| sequential[sequential_position(e)])
             .collect())
+    }
+
+    /// Returns the plaintext's coefficients modulo `t`.
+    fn coefficients(&self, plaintext: &Plaintext) -> Result<Vec<u64>> {
+        let ring = self.params.ring();
+        let poly = plaintext.inner().value();
+        ring.check_poly(poly)?;
+        let t = self.params.plaintext_modulus();
+        if let ([q], [component]) = (ring.moduli(), poly.coeffs()) {
+            return Ok(component
+                .iter()
+                .map(|&coeff| decode_signed_residue(coeff, q.value(), t))
+                .collect());
+        }
+        let basis = RnsBasis::new(ring.moduli().to_vec())?;
+        Ok(decode_centered_value(poly, &basis, t)?)
     }
 }
 

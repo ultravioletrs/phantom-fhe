@@ -1,7 +1,7 @@
 use phantom_lattice::rgsw::GadgetDecompositionParams;
 use phantom_lattice::rlwe;
 use phantom_ring::{Degree, Modulus, Ring};
-use phantom_schemes::bgv::{BgvContext, BgvParams, Plaintext};
+use phantom_schemes::bgv::{BatchEncoder, BgvContext, BgvParams, Plaintext};
 use rand_chacha::rand_core::SeedableRng;
 use rand_chacha::ChaCha20Rng;
 
@@ -648,4 +648,42 @@ fn rotate_real_rejects_a_degree_two_ciphertext() {
         .generate_rotation_key_real(&keys.secret, element, decomposition_params, &mut rng)
         .unwrap();
     assert!(evaluator.rotate_real(&product, element, &key).is_err());
+}
+
+#[test]
+fn decoding_uses_every_modulus_when_noise_exceeds_the_first() {
+    let moduli = [12_289u64, 40_961, 65_537];
+    let t = 97u64;
+    let params = BgvParams::builder()
+        .degree(16)
+        .moduli(moduli)
+        .plaintext_modulus(t)
+        .build()
+        .unwrap();
+    // m + t*e with e far beyond the first modulus, of either sign.
+    let noise = [
+        1_000_000i128,
+        -1_000_000,
+        0,
+        100_000_000_000,
+        -100_000_000_000,
+    ];
+    let messages = [5u64, 6, 7, 8, 96];
+    let coeffs = moduli
+        .iter()
+        .map(|&q| {
+            let mut component = vec![0u64; 16];
+            for (i, (&e, &m)) in noise.iter().zip(&messages).enumerate() {
+                let value = i128::from(m) + i128::from(t) * e;
+                component[i] = value.rem_euclid(i128::from(q)) as u64;
+            }
+            component
+        })
+        .collect();
+    let plaintext = Plaintext::new(phantom_lattice::rlwe::Plaintext::new(
+        phantom_ring::Poly::from_coeffs(coeffs).unwrap(),
+    ));
+    let decoded = BatchEncoder::new(params).decode_u64(&plaintext).unwrap();
+    assert_eq!(decoded[..5], messages);
+    assert!(decoded[5..].iter().all(|&value| value == 0));
 }
