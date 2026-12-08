@@ -240,8 +240,10 @@ impl Evaluator {
     /// Replaces `cells[index]` by `new` without revealing which cell changed.
     /// An index past the last cell changes nothing. Costs one bootstrap.
     ///
-    /// `old` must be what [`Self::lookup`] returned for the same index on the
-    /// same, since unmodified, cells. The difference `new - old` is added to
+    /// `old` must be the current value of the selected cell, read from these
+    /// cells with [`Self::lookup`]. For memories larger than one table it may
+    /// have passed through further lookups. If `new` equals `old`, nothing
+    /// changes whatever the index. The difference `new - old` is added to
     /// the selected cell and an encryption of zero to every other, so a wrong
     /// `old` silently corrupts the selected cell. Every cell's noise grows
     /// slightly; bootstrap cells with [`Self::refresh`] before
@@ -254,8 +256,10 @@ impl Evaluator {
         new: &Ciphertext,
     ) -> Result<()> {
         // The selected cell's own noise cancels against `old`, which leaves
-        // the fresh part of `old`, the noise of `new` and this rotation's.
-        let selected = new.noise_weight.hypot(1.0);
+        // the noise `old` gained since, that of `new` and this rotation's.
+        let cell_noise = cells.iter().fold(0.0, |max, c| c.noise_weight.max(max));
+        let gained = old.noise_weight.powi(2) - f64::powi(cell_noise, 2);
+        let selected = new.noise_weight.hypot(gained.max(1.0).sqrt());
         let noise_after = |cell: &Ciphertext| cell.noise_weight.max(selected).hypot(1.0);
         let window = self.window();
         if cells.len() * window > self.params.ring().degree() {
